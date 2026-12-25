@@ -28,6 +28,7 @@
 #define DNR_ID_GUARD_GHOST "guard_ghost_ratio"
 #define DNR_ID_GUARD_DETAIL "guard_detail_gradient"
 #define DNR_ID_GUARD_FREEZE "guard_freeze_fraction"
+#define DNR_ID_GUARD_LAG "guard_lag_residual_coeff"
 
 /*
  * Project-empirical thresholds (NOT standards). All quantities are in raw
@@ -40,7 +41,8 @@
 #define DNR_MOTION_MIN_STD 2.5
 #define DNR_MOTION_VS_PRIMARY_RATIO 1.8
 #define DNR_MOTION_PIXEL_DIFF_MIN 8.0
-#define DNR_GHOST_RATIO_COST 0.30
+#define DNR_LAG_COEFF_COST 0.15
+#define DNR_BG_LEVEL_BAND 24.0
 #define DNR_DETAIL_MIN_BASE 1.0
 #define DNR_DETAIL_LOSS_REL 0.20
 #define DNR_DETAIL_LOSS_ABS 0.5
@@ -61,6 +63,7 @@ typedef struct dnr_metric_ptrs {
     isp_eval_metric_result *guard_ghost;
     isp_eval_metric_result *guard_detail;
     isp_eval_metric_result *guard_freeze;
+    isp_eval_metric_result *guard_lag;
 } dnr_metric_ptrs;
 
 typedef struct dnr_roi_layout {
@@ -119,7 +122,7 @@ static bool dnr_add_metrics(isp_eval_module_result *out, dnr_metric_ptrs *m)
         out, DNR_ID_GUARD_TEMPORAL_STD, "Guard temporal luma std (mean per-pixel)", ISP_EVAL_METRIC_ROLE_SIDE_EFFECT,
         ISP_EVAL_DIR_NONE, "Y code");
     m->guard_ghost = isp_eval_module_result_add_metric(
-        out, DNR_ID_GUARD_GHOST, "Guard motion-edge ghost ratio (B vs A)", ISP_EVAL_METRIC_ROLE_SIDE_EFFECT,
+        out, DNR_ID_GUARD_GHOST, "Guard motion-region difference proxy (B vs A)", ISP_EVAL_METRIC_ROLE_SIDE_EFFECT,
         ISP_EVAL_DIR_LOWER_IS_BETTER, "ratio");
     m->guard_detail = isp_eval_module_result_add_metric(
         out, DNR_ID_GUARD_DETAIL, "Guard detail RMS neighbour gradient", ISP_EVAL_METRIC_ROLE_SIDE_EFFECT,
@@ -127,9 +130,12 @@ static bool dnr_add_metrics(isp_eval_module_result *out, dnr_metric_ptrs *m)
     m->guard_freeze = isp_eval_module_result_add_metric(
         out, DNR_ID_GUARD_FREEZE, "Guard frozen-pixel fraction", ISP_EVAL_METRIC_ROLE_SIDE_EFFECT, ISP_EVAL_DIR_NONE,
         "fraction");
+    m->guard_lag = isp_eval_module_result_add_metric(
+        out, DNR_ID_GUARD_LAG, "Guard signed lag residual coefficient", ISP_EVAL_METRIC_ROLE_SIDE_EFFECT,
+        ISP_EVAL_DIR_LOWER_IS_BETTER, "ratio");
     return m->temporal_std != NULL && m->primary_texture != NULL && m->primary_mean != NULL &&
            m->guard_temporal_std != NULL && m->guard_ghost != NULL && m->guard_detail != NULL &&
-           m->guard_freeze != NULL;
+           m->guard_freeze != NULL && m->guard_lag != NULL;
 }
 
 static void dnr_invalidate_all(dnr_metric_ptrs *m, const char *reason)
@@ -142,6 +148,7 @@ static void dnr_invalidate_all(dnr_metric_ptrs *m, const char *reason)
     isp_eval_metric_set_invalid(m->guard_ghost, r);
     isp_eval_metric_set_invalid(m->guard_detail, r);
     isp_eval_metric_set_invalid(m->guard_freeze, r);
+    isp_eval_metric_set_invalid(m->guard_lag, r);
 }
 
 static void dnr_note_appendf(char *note, size_t cap, size_t *used, const char *fmt, ...)
@@ -273,8 +280,8 @@ static void dnr_accumulate_primary_frame(const isp_eval_pair_frame *frame, const
 
 static void dnr_accumulate_guard_frame(const isp_eval_pair_frame *frame, const isp_eval_manifest *manifest,
                                       const dnr_roi_layout *layout, dnr_pixel_accum *acc_a, dnr_pixel_accum *acc_b,
-                                      uint8_t *prev_a, uint8_t *prev_b, bool have_prev, double *ghost_num,
-                                      double *ghost_den, double *detail_sum_a, double *detail_sum_b, double *detail_edges)
+                                      const uint8_t *prev_a, bool have_prev, double *ghost_num, double *ghost_den,
+                                      double *detail_sum_a, double *detail_sum_b, double *detail_edges)
 {
     size_t r;
 
@@ -315,7 +322,7 @@ static void dnr_accumulate_guard_frame(const isp_eval_pair_frame *frame, const i
                 }
             }
 
-            /* Temporal pixel accumulation, motion-masked ghost residual and previous frame. */
+            /* Temporal pixel accumulation and motion-masked difference proxy. */
             for (dx = 0; dx < roi->width; ++dx) {
                 size_t idx = row_off + dx;
                 uint8_t ya = row_a[dx];
@@ -333,9 +340,167 @@ static void dnr_accumulate_guard_frame(const isp_eval_pair_frame *frame, const i
                         *ghost_num += dnr_abs_diff_u8(yb, ya);
                     }
                 }
-                prev_a[idx] = ya;
-                prev_b[idx] = yb;
             }
+        }
+    }
+}
+
+static void dnr_init_guard_prev(const isp_eval_pair_frame *frame, const isp_eval_manifest *manifest,
+                                const dnr_roi_layout *layout, uint8_t *prev_a)
+{
+    size_t r;
+
+    for (r = 0; r < layout->guard_count; ++r) {
+        const isp_eval_roi *roi = &manifest->rois[layout->guard_roi[r]];
+        size_t base = layout->guard_offset[r];
+        uint32_t dy;
+
+        for (dy = 0; dy < roi->height; ++dy) {
+            const uint8_t *row_a = frame->a.data[0] + (size_t)(roi->y + dy) * (size_t)frame->a.stride[0] +
+                                   (size_t)roi->x;
+            memcpy(prev_a + base + (size_t)dy * (size_t)roi->width, row_a, (size_t)roi->width);
+        }
+    }
+}
+
+static double dnr_guard_local_mean_a(const isp_eval_pair_frame *frame, const isp_eval_roi *roi, uint32_t dx,
+                                     uint32_t dy)
+{
+    uint32_t y0 = dy > 0u ? dy - 1u : 0u;
+    uint32_t y1 = dy + 1u < roi->height ? dy + 1u : roi->height - 1u;
+    uint32_t x0 = dx > 0u ? dx - 1u : 0u;
+    uint32_t x1 = dx + 1u < roi->width ? dx + 1u : roi->width - 1u;
+    double sum = 0.0;
+    uint32_t count = 0u;
+    uint32_t yy;
+    uint32_t xx;
+
+    for (yy = y0; yy <= y1; ++yy) {
+        const uint8_t *row = frame->a.data[0] + (size_t)(roi->y + yy) * (size_t)frame->a.stride[0] + (size_t)roi->x;
+        for (xx = x0; xx <= x1; ++xx) {
+            sum += (double)row[xx];
+            ++count;
+        }
+    }
+    return count > 0u ? sum / (double)count : 0.0;
+}
+
+/*
+ * Signed lag projection over vacated motion pixels (see docs/3dnr.md §3.4).
+ * Control pixels (|A_t - A_{t-1}| < motion threshold) in each guard ROI give
+ * a robust background level (histogram median) and a static residual
+ * baseline r_bg. Vacated pixels are moving pixels whose current A_t is closer
+ * to the background level than A_{t-1}. Residual e = (B-A) - r_bg is regressed
+ * jointly on d = A_{t-1} - A_t and spatial nuisance s = mean3x3(A_t) - A_t.
+ */
+static void dnr_process_guard_transition(const isp_eval_pair_frame *frame, const isp_eval_manifest *manifest,
+                                         const dnr_roi_layout *layout, uint8_t *prev_a, bool *lag_ctrl_missing,
+                                         double *s_dd, double *s_ds, double *s_ss, double *s_ed, double *s_es,
+                                         double *vacated_count)
+{
+    size_t r;
+
+    for (r = 0; r < layout->guard_count; ++r) {
+        const isp_eval_roi *roi = &manifest->rois[layout->guard_roi[r]];
+        size_t base = layout->guard_offset[r];
+        uint32_t hist[256];
+        uint32_t ctrl_total = 0u;
+        uint32_t a_bg = 0u;
+        uint32_t ctrl_res_cnt = 0u;
+        double ctrl_res_sum = 0.0;
+        double t_dd = 0.0;
+        double t_ds = 0.0;
+        double t_ss = 0.0;
+        double t_rd = 0.0;
+        double t_rs = 0.0;
+        double t_sum_d = 0.0;
+        double t_sum_s = 0.0;
+        uint64_t t_vacated = 0u;
+        uint32_t dy;
+        uint32_t dx;
+
+        memset(hist, 0, sizeof(hist));
+
+        /* Pass 1: histogram of A_t over static/control pixels of this guard ROI. */
+        for (dy = 0; dy < roi->height; ++dy) {
+            const uint8_t *row_a = frame->a.data[0] + (size_t)(roi->y + dy) * (size_t)frame->a.stride[0] +
+                                   (size_t)roi->x;
+            size_t row_off = base + (size_t)dy * (size_t)roi->width;
+            for (dx = 0; dx < roi->width; ++dx) {
+                int diff = (int)prev_a[row_off + dx] - (int)row_a[dx];
+                if (diff < 0) {
+                    diff = -diff;
+                }
+                if ((double)diff < DNR_MOTION_PIXEL_DIFF_MIN) {
+                    ++hist[row_a[dx]];
+                    ++ctrl_total;
+                }
+            }
+        }
+        if (ctrl_total > 0u) {
+            uint32_t half = (ctrl_total + 1u) / 2u;
+            uint32_t cumulative = 0u;
+            uint32_t v;
+            for (v = 0u; v < 256u; ++v) {
+                cumulative += hist[v];
+                if (cumulative >= half) {
+                    a_bg = v;
+                    break;
+                }
+            }
+        }
+
+        /* Pass 2: static residual baseline, vacated motion regression, prev update. */
+        for (dy = 0; dy < roi->height; ++dy) {
+            const uint8_t *row_a = frame->a.data[0] + (size_t)(roi->y + dy) * (size_t)frame->a.stride[0] +
+                                   (size_t)roi->x;
+            const uint8_t *row_b = frame->b.data[0] + (size_t)(roi->y + dy) * (size_t)frame->b.stride[0] +
+                                   (size_t)roi->x;
+            size_t row_off = base + (size_t)dy * (size_t)roi->width;
+
+            for (dx = 0; dx < roi->width; ++dx) {
+                size_t idx = row_off + dx;
+                uint8_t cur_a = row_a[dx];
+                uint8_t cur_b = row_b[dx];
+                uint8_t prev = prev_a[idx];
+                int diff = (int)prev - (int)cur_a;
+                int adiff = diff < 0 ? -diff : diff;
+
+                if ((double)adiff < DNR_MOTION_PIXEL_DIFF_MIN) {
+                    if (ctrl_total > 0u &&
+                        dnr_abs_double((double)cur_a - (double)a_bg) <= DNR_BG_LEVEL_BAND) {
+                        ctrl_res_sum += (double)cur_b - (double)cur_a;
+                        ++ctrl_res_cnt;
+                    }
+                } else if (ctrl_total > 0u &&
+                           dnr_abs_double((double)cur_a - (double)a_bg) <
+                               dnr_abs_double((double)prev - (double)a_bg)) {
+                    double d = (double)prev - (double)cur_a;
+                    double res = (double)cur_b - (double)cur_a;
+                    double s = dnr_guard_local_mean_a(frame, roi, dx, dy) - (double)cur_a;
+                    t_dd += d * d;
+                    t_ds += d * s;
+                    t_ss += s * s;
+                    t_rd += res * d;
+                    t_rs += res * s;
+                    t_sum_d += d;
+                    t_sum_s += s;
+                    ++t_vacated;
+                }
+                prev_a[idx] = cur_a;
+            }
+        }
+
+        if (ctrl_total == 0u || ctrl_res_cnt == 0u) {
+            *lag_ctrl_missing = true;
+        } else {
+            double r_bg = ctrl_res_sum / (double)ctrl_res_cnt;
+            *s_dd += t_dd;
+            *s_ds += t_ds;
+            *s_ss += t_ss;
+            *s_ed += t_rd - r_bg * t_sum_d;
+            *s_es += t_rs - r_bg * t_sum_s;
+            *vacated_count += (double)t_vacated;
         }
     }
 }
@@ -406,7 +571,6 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
     dnr_pixel_accum *guard_acc_a = NULL;
     dnr_pixel_accum *guard_acc_b = NULL;
     uint8_t *prev_a = NULL;
-    uint8_t *prev_b = NULL;
     uint32_t warmup_seen = 0;
     uint32_t scoring_seen = 0;
     bool have_prev = false;
@@ -417,6 +581,13 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
     double detail_sum_a = 0.0;
     double detail_sum_b = 0.0;
     double detail_edge_count = 0.0;
+    double lag_s_dd = 0.0;
+    double lag_s_ds = 0.0;
+    double lag_s_ss = 0.0;
+    double lag_s_ed = 0.0;
+    double lag_s_es = 0.0;
+    double lag_vacated_count = 0.0;
+    bool lag_ctrl_missing = false;
     double frames;
     double primary_std_a;
     double primary_std_b;
@@ -431,14 +602,17 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
     double guard_detail_a = 0.0;
     double guard_detail_b = 0.0;
     double guard_ghost_ratio = 0.0;
+    double guard_lag_coeff = 0.0;
     bool guard_present = false;
     bool motion_evidence = false;
     bool ghost_measurable = false;
+    bool lag_measurable = false;
+    const char *lag_invalid_reason = NULL;
     double primary_mean_delta;
     bool mean_shift = false;
     bool freeze = false;
     bool detail_cost = false;
-    bool ghost_cost = false;
+    bool lag_cost = false;
     bool any_cost = false;
     isp_eval_outcome base_outcome;
     double detail_loss_rel = 0.0;
@@ -497,17 +671,15 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
         guard_acc_a = (dnr_pixel_accum *)calloc(layout.guard_pixels, sizeof(*guard_acc_a));
         guard_acc_b = (dnr_pixel_accum *)calloc(layout.guard_pixels, sizeof(*guard_acc_b));
         prev_a = (uint8_t *)calloc(layout.guard_pixels, sizeof(*prev_a));
-        prev_b = (uint8_t *)calloc(layout.guard_pixels, sizeof(*prev_b));
     }
     if (primary_acc_a == NULL || primary_acc_b == NULL ||
         (layout.guard_pixels > 0 &&
-         (guard_acc_a == NULL || guard_acc_b == NULL || prev_a == NULL || prev_b == NULL))) {
+         (guard_acc_a == NULL || guard_acc_b == NULL || prev_a == NULL))) {
         free(primary_acc_a);
         free(primary_acc_b);
         free(guard_acc_a);
         free(guard_acc_b);
         free(prev_a);
-        free(prev_b);
         return dnr_hard_fail(out, &metrics, "no_memory:failed to allocate pixel accumulators", err,
                              ISP_EVAL_ERR_NO_MEMORY);
     }
@@ -568,9 +740,15 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
 
         dnr_accumulate_primary_frame(&frame, manifest, &layout, primary_acc_a, primary_acc_b);
         if (layout.guard_pixels > 0) {
-            dnr_accumulate_guard_frame(&frame, manifest, &layout, guard_acc_a, guard_acc_b, prev_a, prev_b,
-                                       have_prev, &ghost_sum_num, &ghost_sum_den, &detail_sum_a, &detail_sum_b,
+            dnr_accumulate_guard_frame(&frame, manifest, &layout, guard_acc_a, guard_acc_b, prev_a, have_prev,
+                                       &ghost_sum_num, &ghost_sum_den, &detail_sum_a, &detail_sum_b,
                                        &detail_edge_count);
+            if (have_prev) {
+                dnr_process_guard_transition(&frame, manifest, &layout, prev_a, &lag_ctrl_missing, &lag_s_dd,
+                                             &lag_s_ds, &lag_s_ss, &lag_s_ed, &lag_s_es, &lag_vacated_count);
+            } else {
+                dnr_init_guard_prev(&frame, manifest, &layout, prev_a);
+            }
             have_prev = true;
         }
         ++scoring_seen;
@@ -590,7 +768,6 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
         free(guard_acc_a);
         free(guard_acc_b);
         free(prev_a);
-        free(prev_b);
         return dnr_finish_unverified(out, &metrics, fail_reason, err);
     }
 
@@ -653,12 +830,37 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
     free(guard_acc_a);
     free(guard_acc_b);
     free(prev_a);
-    free(prev_b);
 
     motion_evidence = guard_present && guard_std_a >= DNR_MOTION_MIN_STD &&
                       (primary_std_a <= DNR_ZERO_BASELINE_STD ||
                        guard_std_a >= DNR_MOTION_VS_PRIMARY_RATIO * primary_std_a);
     ghost_measurable = motion_evidence && ghost_sum_den > 0.0;
+
+    if (!guard_present) {
+        lag_invalid_reason = "missing_roi:guard";
+    } else if (!motion_evidence) {
+        lag_invalid_reason = "no_motion_evidence";
+    } else if (lag_ctrl_missing) {
+        lag_invalid_reason = "insufficient_static_control";
+    } else if (lag_vacated_count < 1.0 || lag_s_dd <= 0.0) {
+        lag_invalid_reason = "insufficient_vacated_motion_evidence";
+    } else {
+        double det = lag_s_dd * lag_s_ss - lag_s_ds * lag_s_ds;
+        double scale = lag_s_dd * lag_s_ss;
+        double coeff;
+
+        if (scale > 1.0e-12 && det > 1.0e-12 * scale) {
+            coeff = (lag_s_ed * lag_s_ss - lag_s_es * lag_s_ds) / det;
+        } else {
+            coeff = lag_s_ed / lag_s_dd;
+        }
+        if (coeff == coeff && coeff <= 1.0e300 && coeff >= -1.0e300) {
+            guard_lag_coeff = coeff;
+            lag_measurable = true;
+        } else {
+            lag_invalid_reason = "invalid_lag_solution";
+        }
+    }
 
     primary_mean_delta = primary_mean_b - primary_mean_a;
     mean_shift = dnr_abs_double(primary_mean_delta) > DNR_PRIMARY_MEAN_SHIFT_MAX;
@@ -677,8 +879,8 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
         }
     }
 
-    ghost_cost = ghost_measurable && guard_ghost_ratio >= DNR_GHOST_RATIO_COST;
-    any_cost = ghost_cost || detail_cost || freeze || mean_shift;
+    lag_cost = lag_measurable && guard_lag_coeff >= DNR_LAG_COEFF_COST;
+    any_cost = lag_cost || detail_cost || freeze || mean_shift;
 
     /* Target outcome: zero-baseline guard and two-sided significance band. */
     if (primary_std_a <= DNR_ZERO_BASELINE_STD) {
@@ -708,6 +910,7 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
         isp_eval_metric_set_invalid(metrics.guard_ghost, reason);
         isp_eval_metric_set_invalid(metrics.guard_detail, reason);
         isp_eval_metric_set_invalid(metrics.guard_freeze, reason);
+        isp_eval_metric_set_invalid(metrics.guard_lag, reason);
     } else {
         isp_eval_metric_set_valid(metrics.guard_temporal_std, guard_std_a, guard_std_b);
         isp_eval_metric_set_valid(metrics.guard_detail, guard_detail_a, guard_detail_b);
@@ -720,6 +923,13 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
             /* A is the OFF reference: its deviation from itself is 0 by definition. */
             isp_eval_metric_set_valid(metrics.guard_ghost, 0.0, guard_ghost_ratio);
         }
+        if (lag_measurable) {
+            /* A is the OFF reference: its residual against itself is 0 by definition. */
+            isp_eval_metric_set_valid(metrics.guard_lag, 0.0, guard_lag_coeff);
+        } else {
+            isp_eval_metric_set_invalid(metrics.guard_lag,
+                                        lag_invalid_reason != NULL ? lag_invalid_reason : "insufficient_lag_evidence");
+        }
     }
 
     /* Prominent side-effect status + note. */
@@ -727,9 +937,9 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
     note_used = 0;
     if (any_cost) {
         dnr_note_appendf(note, sizeof(note), &note_used, "side_effect_cost:");
-        if (ghost_cost) {
-            dnr_note_appendf(note, sizeof(note), &note_used, " guard_ghost_ratio=%.3f>=%.2f;", guard_ghost_ratio,
-                             DNR_GHOST_RATIO_COST);
+        if (lag_cost) {
+            dnr_note_appendf(note, sizeof(note), &note_used, " guard_lag_residual_coeff=%.3f>=%.2f;",
+                             guard_lag_coeff, DNR_LAG_COEFF_COST);
         }
         if (detail_cost) {
             dnr_note_appendf(note, sizeof(note), &note_used, " guard_detail_loss=%.1f%%(A=%.2f B=%.2f);",
@@ -748,6 +958,9 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
         }
         if (!guard_present) {
             dnr_note_appendf(note, sizeof(note), &note_used, " missing_guard_roi:guard_statistics_unmeasured;");
+        } else if (motion_evidence && !lag_measurable) {
+            dnr_note_appendf(note, sizeof(note), &note_used, " lag_not_assessed:%s;",
+                             lag_invalid_reason != NULL ? lag_invalid_reason : "insufficient_lag_evidence");
         }
         isp_eval_module_result_set_side_effect(out, ISP_EVAL_SIDE_EFFECT_COST, note);
     } else if (!guard_present) {
@@ -761,11 +974,17 @@ isp_eval_status isp_eval_eval_3dnr(const isp_eval_eval_input *input, isp_eval_mo
         isp_eval_module_result_set_side_effect(
             out, ISP_EVAL_SIDE_EFFECT_UNMEASURED,
             "insufficient_motion_edge_contrast: ghosting not assessed (not clean); detail checked");
+    } else if (!lag_measurable) {
+        char note2[ISP_EVAL_REASON_MAX];
+        (void)snprintf(note2, sizeof(note2),
+                       "%s: lag/ghost evidence incomplete; ghosting not fully assessed (not clean); detail checked",
+                       lag_invalid_reason != NULL ? lag_invalid_reason : "insufficient_lag_evidence");
+        isp_eval_module_result_set_side_effect(out, ISP_EVAL_SIDE_EFFECT_UNMEASURED, note2);
     } else {
         dnr_note_appendf(note, sizeof(note), &note_used,
-                         "motion_present: ghost_ratio=%.3f(<%.2f); detail_loss=%.1f%%(<%.0f%%); no freeze; "
-                         "primary_mean_shift=%.2f(<=%.1f Y code)",
-                         guard_ghost_ratio, DNR_GHOST_RATIO_COST, detail_loss_rel * 100.0,
+                         "motion_present: ghost_diff_proxy=%.3f; lag_coeff=%.3f(<%.2f); "
+                         "detail_loss=%.1f%%(<%.0f%%); no freeze; primary_mean_shift=%.2f(<=%.1f Y code)",
+                         guard_ghost_ratio, guard_lag_coeff, DNR_LAG_COEFF_COST, detail_loss_rel * 100.0,
                          DNR_DETAIL_LOSS_REL * 100.0, primary_mean_delta, DNR_PRIMARY_MEAN_SHIFT_MAX);
         isp_eval_module_result_set_side_effect(out, ISP_EVAL_SIDE_EFFECT_CLEAN, note);
     }
