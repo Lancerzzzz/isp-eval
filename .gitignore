@@ -1,0 +1,24 @@
+# Build output and temporary files (all builds stay inside the project)
+/build/
+/build-*/
+/out/
+/runs/
+/tmp/
+*.obj
+*.o
+*.a
+*.lib
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.log
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+
+# Generated reports and local sample output (small manifests stay tracked)
+/report-out/
+/samples/generated/

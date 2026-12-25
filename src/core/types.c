@@ -1,0 +1,232 @@
+#include "isp_eval/types.h"
+
+#include <string.h>
+
+const char *isp_eval_module_name(isp_eval_module module)
+{
+    switch (module) {
+    case ISP_EVAL_MODULE_3DNR:
+        return "3dnr";
+    case ISP_EVAL_MODULE_HDR:
+        return "hdr";
+    case ISP_EVAL_MODULE_WDR:
+        return "wdr";
+    case ISP_EVAL_MODULE_ALSC:
+        return "alsc";
+    case ISP_EVAL_MODULE_CCM:
+        return "ccm";
+    case ISP_EVAL_MODULE_DEMOSAIC:
+        return "demosaic";
+    case ISP_EVAL_MODULE_UNKNOWN:
+    default:
+        return "unknown";
+    }
+}
+
+bool isp_eval_module_from_name(const char *name, isp_eval_module *out)
+{
+    static const isp_eval_module values[] = {ISP_EVAL_MODULE_3DNR, ISP_EVAL_MODULE_HDR,  ISP_EVAL_MODULE_WDR,
+                                             ISP_EVAL_MODULE_ALSC, ISP_EVAL_MODULE_CCM,  ISP_EVAL_MODULE_DEMOSAIC};
+    size_t i;
+
+    if (name == NULL || out == NULL) {
+        return false;
+    }
+    for (i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
+        if (strcmp(name, isp_eval_module_name(values[i])) == 0) {
+            *out = values[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+const char *isp_eval_provenance_name(isp_eval_provenance provenance)
+{
+    switch (provenance) {
+    case ISP_EVAL_PROVENANCE_REAL_DEVICE:
+        return "real_device";
+    case ISP_EVAL_PROVENANCE_SYNTHETIC_SELFCHECK:
+        return "synthetic_selfcheck";
+    case ISP_EVAL_PROVENANCE_UNKNOWN:
+    default:
+        return "unknown";
+    }
+}
+
+bool isp_eval_provenance_from_name(const char *name, isp_eval_provenance *out)
+{
+    static const isp_eval_provenance values[] = {ISP_EVAL_PROVENANCE_REAL_DEVICE,
+                                                 ISP_EVAL_PROVENANCE_SYNTHETIC_SELFCHECK};
+    size_t i;
+
+    if (name == NULL || out == NULL) {
+        return false;
+    }
+    for (i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
+        if (strcmp(name, isp_eval_provenance_name(values[i])) == 0) {
+            *out = values[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+const char *isp_eval_pixel_format_name(isp_eval_pixel_format format)
+{
+    switch (format) {
+    case ISP_EVAL_PIX_NV12:
+        return "nv12";
+    case ISP_EVAL_PIX_RGB24:
+        return "ppm";
+    case ISP_EVAL_PIX_UNKNOWN:
+    default:
+        return "unknown";
+    }
+}
+
+bool isp_eval_pixel_format_from_name(const char *name, isp_eval_pixel_format *out)
+{
+    if (name == NULL || out == NULL) {
+        return false;
+    }
+    if (strcmp(name, "nv12") == 0) {
+        *out = ISP_EVAL_PIX_NV12;
+        return true;
+    }
+    if (strcmp(name, "ppm") == 0) {
+        *out = ISP_EVAL_PIX_RGB24;
+        return true;
+    }
+    return false;
+}
+
+const char *isp_eval_range_name(isp_eval_yuv_range range)
+{
+    switch (range) {
+    case ISP_EVAL_RANGE_LIMITED:
+        return "limited";
+    case ISP_EVAL_RANGE_FULL:
+        return "full";
+    case ISP_EVAL_RANGE_UNKNOWN:
+    default:
+        return "unknown";
+    }
+}
+
+bool isp_eval_range_from_name(const char *name, isp_eval_yuv_range *out)
+{
+    if (name == NULL || out == NULL) {
+        return false;
+    }
+    if (strcmp(name, "limited") == 0) {
+        *out = ISP_EVAL_RANGE_LIMITED;
+        return true;
+    }
+    if (strcmp(name, "full") == 0) {
+        *out = ISP_EVAL_RANGE_FULL;
+        return true;
+    }
+    return false;
+}
+
+const char *isp_eval_matrix_name(isp_eval_yuv_matrix matrix)
+{
+    switch (matrix) {
+    case ISP_EVAL_MATRIX_BT601:
+        return "bt601";
+    case ISP_EVAL_MATRIX_BT709:
+        return "bt709";
+    case ISP_EVAL_MATRIX_RGB:
+        return "rgb";
+    case ISP_EVAL_MATRIX_UNKNOWN:
+    default:
+        return "unknown";
+    }
+}
+
+bool isp_eval_matrix_from_name(const char *name, isp_eval_yuv_matrix *out)
+{
+    if (name == NULL || out == NULL) {
+        return false;
+    }
+    if (strcmp(name, "bt601") == 0) {
+        *out = ISP_EVAL_MATRIX_BT601;
+        return true;
+    }
+    if (strcmp(name, "bt709") == 0) {
+        *out = ISP_EVAL_MATRIX_BT709;
+        return true;
+    }
+    if (strcmp(name, "rgb") == 0) {
+        *out = ISP_EVAL_MATRIX_RGB;
+        return true;
+    }
+    return false;
+}
+
+const char *isp_eval_roi_role_name(isp_eval_roi_role role)
+{
+    switch (role) {
+    case ISP_EVAL_ROI_PRIMARY:
+        return "primary";
+    case ISP_EVAL_ROI_GUARD:
+        return "guard";
+    case ISP_EVAL_ROI_ROLE_UNKNOWN:
+    default:
+        return "unknown";
+    }
+}
+
+bool isp_eval_roi_role_from_name(const char *name, isp_eval_roi_role *out)
+{
+    if (name == NULL || out == NULL) {
+        return false;
+    }
+    if (strcmp(name, "primary") == 0) {
+        *out = ISP_EVAL_ROI_PRIMARY;
+        return true;
+    }
+    if (strcmp(name, "guard") == 0) {
+        *out = ISP_EVAL_ROI_GUARD;
+        return true;
+    }
+    return false;
+}
+
+const char *isp_eval_ref_kind_name(isp_eval_ref_kind kind)
+{
+    switch (kind) {
+    case ISP_EVAL_REF_COLOR_CHART:
+        return "color_chart";
+    case ISP_EVAL_REF_FULL_COLOR:
+        return "full_color";
+    case ISP_EVAL_REF_DARK:
+        return "dark";
+    case ISP_EVAL_REF_BRIGHT:
+        return "bright";
+    case ISP_EVAL_REF_MOTION:
+        return "motion";
+    case ISP_EVAL_REF_TEXTURE:
+        return "texture";
+    case ISP_EVAL_REF_KIND_COUNT:
+    default:
+        return "unknown";
+    }
+}
+
+bool isp_eval_ref_kind_from_name(const char *name, isp_eval_ref_kind *out)
+{
+    int i;
+
+    if (name == NULL || out == NULL) {
+        return false;
+    }
+    for (i = 0; i < (int)ISP_EVAL_REF_KIND_COUNT; ++i) {
+        if (strcmp(name, isp_eval_ref_kind_name((isp_eval_ref_kind)i)) == 0) {
+            *out = (isp_eval_ref_kind)i;
+            return true;
+        }
+    }
+    return false;
+}
