@@ -294,10 +294,22 @@ static void verify_result_model(qa_ctx *ctx, const qa_case_expect *c, const isp_
              isp_eval_side_effect_name(c->expected_side_effect));
     QA_CHECK(ctx, res->side_effect_note[0] != '\0', "%s: empty side_effect_note", c->case_id);
     derive_finalize(res->target_outcome, res->side_effect_status, &derived_verdict, &derived_reason);
-    QA_CHECK(ctx, res->verdict == derived_verdict && strcmp(res->verdict_reason, derived_reason) == 0,
-             "%s: finalize mismatch: verdict=%s reason='%s', derived %s/'%s'", c->case_id,
-             isp_eval_verdict_name(res->verdict), res->verdict_reason, isp_eval_verdict_name(derived_verdict),
-             derived_reason);
+    if (derived_verdict == ISP_EVAL_VERDICT_UNVERIFIED) {
+        int reason_ok = res->verdict_reason[0] != '\0';
+        if (strcmp(derived_reason, "side_effect_not_measured") == 0) {
+            reason_ok = strcmp(res->verdict_reason, derived_reason) == 0;
+        }
+        /* contract §4.2 rules 3/4 allow preserving an explicit unverified reason */
+        QA_CHECK(ctx, res->verdict == derived_verdict && reason_ok,
+                 "%s: finalize mismatch: verdict=%s reason='%s', derived %s/'%s' or explicit reason",
+                 c->case_id, isp_eval_verdict_name(res->verdict), res->verdict_reason,
+                 isp_eval_verdict_name(derived_verdict), derived_reason);
+    } else {
+        QA_CHECK(ctx, res->verdict == derived_verdict && strcmp(res->verdict_reason, derived_reason) == 0,
+                 "%s: finalize mismatch: verdict=%s reason='%s', derived %s/'%s'", c->case_id,
+                 isp_eval_verdict_name(res->verdict), res->verdict_reason,
+                 isp_eval_verdict_name(derived_verdict), derived_reason);
+    }
 }
 
 static void verify_case_result(qa_ctx *ctx, const qa_case_expect *c, const isp_eval_manifest *m,
@@ -530,6 +542,50 @@ static void run_negative_ref(qa_ctx *ctx, const qa_case_expect *c, const isp_eva
              "%s[neg ref %d]: reason lacks %s (got '%s')", c->case_id, (int)kind, needle, res.verdict_reason);
 }
 
+/*
+ * Contract §3 CCM requires a primary ROI named "chart"; docs/ccm.md §5.4
+ * returns "missing_roi:chart" when the chart name is absent while the core
+ * pair reader still accepts the case. Renaming chart (instead of deleting the
+ * only primary ROI) exercises the module check rather than pair_reader_open's
+ * missing_roi / missing_primary_roi rejection.
+ */
+static void run_negative_missing_chart_roi(qa_ctx *ctx, const qa_case_expect *c, const isp_eval_manifest *m,
+                                           isp_eval_source **arm_a, isp_eval_source **arm_b,
+                                           isp_eval_source *refs[ISP_EVAL_REF_KIND_COUNT])
+{
+    isp_eval_manifest m2 = *m;
+    isp_eval_eval_input input;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    isp_eval_status st;
+    size_t i;
+    int renamed = 0;
+    for (i = 0; i < m2.roi_count; ++i) {
+        if (strcmp(m2.rois[i].name, "chart") == 0) {
+            (void)snprintf(m2.rois[i].name, sizeof(m2.rois[i].name), "other_primary");
+            renamed = 1;
+            break;
+        }
+    }
+    QA_CHECK(ctx, renamed, "%s[neg missing chart ROI]: manifest lacks chart ROI to rename", c->case_id);
+    memset(&input, 0, sizeof(input));
+    input.manifest = &m2;
+    input.arm_a = *arm_a;
+    input.arm_b = *arm_b;
+    memcpy(input.refs, refs, sizeof(input.refs));
+    isp_eval_module_result_init(&res, c->module);
+    isp_eval_error_clear(&err);
+    st = call_evaluator_kind(c->kind, &input, &res, &err);
+    QA_CHECK(ctx, st == ISP_EVAL_OK, "%s[neg missing chart ROI]: status=%s expected ISP_EVAL_OK", c->case_id,
+             isp_eval_status_name(st));
+    QA_CHECK(ctx, res.verdict == ISP_EVAL_VERDICT_UNVERIFIED,
+             "%s[neg missing chart ROI]: verdict=%s expected unverified", c->case_id,
+             isp_eval_verdict_name(res.verdict));
+    QA_CHECK(ctx, result_reason_contains(&res, "missing_roi:chart"),
+             "%s[neg missing chart ROI]: reason lacks missing_roi:chart (got '%s')", c->case_id,
+             res.verdict_reason);
+}
+
 static const qa_case_expect *base_case_for_group(const char *group)
 {
     if (strcmp(group, "3dnr") == 0) return qa_find_case("synthetic_3dnr");
@@ -587,7 +643,7 @@ static void run_group_negatives(qa_ctx *ctx, const char *group, const char *samp
         run_negative_sequence(ctx, c, &m, &arm_a, &arm_b, refs);
         run_negative_ref(ctx, c, &m, ISP_EVAL_REF_COLOR_CHART, 0, &arm_a, &arm_b, refs);
         run_negative_ref(ctx, c, &m, ISP_EVAL_REF_COLOR_CHART, 1, &arm_a, &arm_b, refs);
-        run_negative_missing_roi_named(ctx, c, &m, "chart", &arm_a, &arm_b, refs);
+        run_negative_missing_chart_roi(ctx, c, &m, &arm_a, &arm_b, refs);
     } else if (strcmp(group, "demosaic") == 0) {
         run_negative_sequence(ctx, c, &m, &arm_a, &arm_b, refs);
         run_negative_ref(ctx, c, &m, ISP_EVAL_REF_FULL_COLOR, 0, &arm_a, &arm_b, refs);
