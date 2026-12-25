@@ -19,7 +19,8 @@ typedef enum synth_case_kind {
 typedef enum synth_variant {
     SYNTH_VARIANT_POSITIVE = 0,
     SYNTH_VARIANT_SIDE_EFFECT,
-    SYNTH_VARIANT_NOCHANGE
+    SYNTH_VARIANT_NOCHANGE,
+    SYNTH_VARIANT_UNVERIFIED_NEGATIVE
 } synth_variant;
 
 void synth_set_error(char *err, size_t err_size, const char *fmt, ...);

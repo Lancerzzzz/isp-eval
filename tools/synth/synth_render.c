@@ -567,13 +567,34 @@ static void alsc_pixel(void *vctx, uint32_t frame, uint32_t x, uint32_t y, int *
         *yv = 150 - drop;
         *uv = 128 + u_shift;
         *vv = 128 + v_shift;
-    } else if (ctx->variant == SYNTH_VARIANT_SIDE_EFFECT) {
+    } else if (ctx->variant == SYNTH_VARIANT_UNVERIFIED_NEGATIVE) {
+        /*
+         * Saturated overcorrection retained as a negative guard self-check:
+         * this is the original overcompensation shape whose corners hit the
+         * limited-range ceiling and must be rejected by evaluators, never
+         * reported as an improvement.
+         */
         int boost = round_div64(140 * s_num, s_den);
         int u_shift = round_div64((int64_t)-28 * dx * weight, 4 * s_den * 95);
         int v_shift = round_div64((int64_t)-24 * dy * weight, 4 * s_den * 63);
         *yv = 150 + boost;
         *uv = 128 + u_shift;
         *vv = 128 + v_shift;
+    } else if (ctx->variant == SYNTH_VARIANT_SIDE_EFFECT) {
+        /*
+         * Measurable, unsaturated reverse luminance deviation: corners are
+         * brighter than the center (opposite of arm_a's dark corners), with
+         * the radial boost capped at +72 limited-range luma codes so every
+         * corner pixel stays below saturation (max RGB 240 < 250, mean luma
+         * ~230 < 245) and chroma stays neutral.
+         */
+        int boost = round_div64(120 * s_num, s_den);
+        if (boost > 72) {
+            boost = 72;
+        }
+        *yv = 150 + boost;
+        *uv = 128;
+        *vv = 128;
     } else {
         *yv = 150;
         *uv = 128;
@@ -783,7 +804,6 @@ static void demo_arm_pixel(void *vctx, uint32_t x, uint32_t y, int rgb[3])
     const demo_ctx *ctx = (const demo_ctx *)vctx;
     int xi = (int)x;
     int yi = (int)y;
-    int noise = noise_signed(0x5001u, x, y, 0u, 1);
     int false_color_arm = (ctx->variant == SYNTH_VARIANT_NOCHANGE) || (ctx->mode == 1);
     int blur_arm = (ctx->variant == SYNTH_VARIANT_SIDE_EFFECT) && (ctx->mode == 2);
 
@@ -810,17 +830,20 @@ static void demo_arm_pixel(void *vctx, uint32_t x, uint32_t y, int rgb[3])
         for (dx = -2; dx <= 2; ++dx) {
             sum += weights[dx + 2] * demo_fine_line_value(xi + dx);
         }
-        v = (sum + 4) / 9 + noise;
+        v = (sum + 4) / 9;
         rgb[0] = v;
         rgb[1] = v;
         rgb[2] = v;
         return;
     }
 
+    /*
+     * Positive candidate and blurred side-effect candidate are based on the
+     * same ideal full-color reference with no extra noise: the positive arm
+     * only removes false color in the primary edge ROI, so the guard
+     * fine_lines are bit-identical to the reference.
+     */
     demo_ideal_rgb(xi, yi, rgb);
-    rgb[0] += noise;
-    rgb[1] += noise;
-    rgb[2] += noise;
 }
 
 static int render_demosaic(const char *case_dir, synth_variant variant, char *err, size_t err_size)

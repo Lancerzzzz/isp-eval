@@ -273,7 +273,8 @@ static int compare_scans(const scan_ctx *a, const char *root_a, const scan_ctx *
 typedef enum test_variant {
     TV_POSITIVE = 0,
     TV_SIDE_EFFECT,
-    TV_NOCHANGE
+    TV_NOCHANGE,
+    TV_UNVERIFIED_NEGATIVE
 } test_variant;
 
 typedef struct expected_case {
@@ -295,6 +296,7 @@ static const expected_case g_expected[] = {
     {"synthetic_wdr_nochange", "wdr", TV_NOCHANGE, "no_significant_change"},
     {"synthetic_alsc", "alsc", TV_POSITIVE, "improved"},
     {"synthetic_alsc_overcorr", "alsc", TV_SIDE_EFFECT, "worse"},
+    {"synthetic_alsc_overcorr_saturated", "alsc", TV_UNVERIFIED_NEGATIVE, "unverified"},
     {"synthetic_alsc_nochange", "alsc", TV_NOCHANGE, "no_significant_change"},
     {"synthetic_ccm", "ccm", TV_POSITIVE, "improved"},
     {"synthetic_ccm_neutral_cast", "ccm", TV_SIDE_EFFECT, "improved_with_cost"},
@@ -1376,26 +1378,101 @@ static void roi_y_stats(const nv12_img *img, uint32_t frame, const t_roi *roi, y
     out->maxv = maxv;
 }
 
-static void roi_uv_mean(const nv12_img *img, uint32_t frame, const t_roi *roi, double *u_mean, double *v_mean)
+/* Frozen limited-range NV12 -> RGB8 conversion from docs/contract.md 1.3. */
+static int round_u8_frozen(double v)
 {
-    double su = 0.0;
-    double sv = 0.0;
+    if (v <= 0.0) {
+        return 0;
+    }
+    if (v >= 255.0) {
+        return 255;
+    }
+    return (int)(v + 0.5);
+}
+
+static void nv12_limited_bt709_rgb(int y_code, int u_code, int v_code, int rgb[3])
+{
+    double yp = ((double)y_code - 16.0) * (255.0 / 219.0);
+    double cb = ((double)u_code - 128.0) * (255.0 / 224.0);
+    double cr = ((double)v_code - 128.0) * (255.0 / 224.0);
+    const double kr = 0.2126;
+    const double kb = 0.0722;
+    const double kg = 1.0 - kr - kb;
+
+    rgb[0] = round_u8_frozen(yp + 2.0 * (1.0 - kr) * cr);
+    rgb[1] = round_u8_frozen(yp - (2.0 * kb * (1.0 - kb) / kg) * cb - (2.0 * kr * (1.0 - kr) / kg) * cr);
+    rgb[2] = round_u8_frozen(yp + 2.0 * (1.0 - kb) * cb);
+}
+
+static double luma709_code(const int rgb[3])
+{
+    return 0.2126 * (double)rgb[0] + 0.7152 * (double)rgb[1] + 0.0722 * (double)rgb[2];
+}
+
+typedef struct alsc_roi_stats {
+    double mean_y;
+    double mean_u;
+    double mean_v;
+    double mean_luma;
+    double clip_fraction; /* pixels with max(R,G,B) >= 250, as in docs/alsc.md 2 */
+    int max_y;
+    int max_rgb;
+} alsc_roi_stats;
+
+static void alsc_roi_stats_compute(const nv12_img *img, uint32_t frame, const t_roi *roi, alsc_roi_stats *out)
+{
+    double sum_y = 0.0;
+    double sum_u = 0.0;
+    double sum_v = 0.0;
+    double sum_luma = 0.0;
     size_t count = 0;
+    size_t clipped = 0;
+    int max_y = 0;
+    int max_rgb = 0;
     uint32_t y;
     uint32_t x;
 
     for (y = roi->y; y < roi->y + roi->height; ++y) {
         for (x = roi->x; x < roi->x + roi->width; ++x) {
+            int yv = nv12_y(img, frame, x, y);
             int u;
             int v;
+            int rgb[3];
+            int mx;
+            double luma;
             nv12_uv(img, frame, x, y, &u, &v);
-            su += (double)u;
-            sv += (double)v;
+            nv12_limited_bt709_rgb(yv, u, v, rgb);
+            luma = luma709_code(rgb);
+            mx = rgb[0];
+            if (rgb[1] > mx) {
+                mx = rgb[1];
+            }
+            if (rgb[2] > mx) {
+                mx = rgb[2];
+            }
+            if (mx >= 250) {
+                ++clipped;
+            }
+            if (yv > max_y) {
+                max_y = yv;
+            }
+            if (mx > max_rgb) {
+                max_rgb = mx;
+            }
+            sum_y += (double)yv;
+            sum_u += (double)u;
+            sum_v += (double)v;
+            sum_luma += luma;
             ++count;
         }
     }
-    *u_mean = su / (double)count;
-    *v_mean = sv / (double)count;
+    out->mean_y = sum_y / (double)count;
+    out->mean_u = sum_u / (double)count;
+    out->mean_v = sum_v / (double)count;
+    out->mean_luma = sum_luma / (double)count;
+    out->clip_fraction = (double)clipped / (double)count;
+    out->max_y = max_y;
+    out->max_rgb = max_rgb;
 }
 
 static double roi_temporal_variance(const nv12_img *img, const t_roi *roi, uint32_t first_frame, uint32_t nframes)
@@ -1751,12 +1828,15 @@ static void check_alsc_case(const char *case_dir, const t_manifest *m, test_vari
     nv12_img a;
     nv12_img b;
     const t_roi *center = find_roi(m, "center");
-    y_stats ca;
-    y_stats cb;
-    double cu_a;
-    double cv_a;
-    double cu_b;
-    double cv_b;
+    alsc_roi_stats sta_center;
+    alsc_roi_stats stb_center;
+    alsc_roi_stats sta_corner[4];
+    alsc_roi_stats stb_corner[4];
+    double a_dark_pct = 0.0;
+    double b_over_pct = 0.0;
+    double b_dev_pct = 0.0;
+    int a_saturated_rois = 0;
+    int b_saturated_rois = 0;
     int i;
     uint32_t frame = m->start_frame;
 
@@ -1779,51 +1859,143 @@ static void check_alsc_case(const char *case_dir, const t_manifest *m, test_vari
         free(b.data);
         return;
     }
-    roi_y_stats(&a, frame, center, &ca);
-    roi_y_stats(&b, frame, center, &cb);
-    roi_uv_mean(&a, frame, center, &cu_a, &cv_a);
-    roi_uv_mean(&b, frame, center, &cu_b, &cv_b);
-    CHECK(dabs(ca.mean - 150.0) < 3.0 && ca.variance < 5.0, "%s: arm_a center flat field baseline (mean %.2f var %.2f)",
-          id, ca.mean, ca.variance);
-    CHECK(dabs(cb.mean - 150.0) < 3.0 && cb.variance < 5.0, "%s: arm_b center flat field baseline (mean %.2f var %.2f)",
-          id, cb.mean, cb.variance);
-    CHECK(cu_a > 127.0 && cu_a < 129.0 && cv_a > 127.0 && cv_a < 129.0, "%s: arm_a center neutral chroma", id);
-    CHECK(cu_b > 127.0 && cu_b < 129.0 && cv_b > 127.0 && cv_b < 129.0, "%s: arm_b center neutral chroma", id);
+    alsc_roi_stats_compute(&a, frame, center, &sta_center);
+    alsc_roi_stats_compute(&b, frame, center, &stb_center);
 
+    /* Common arm_a baseline: neutral center, dark shaded corners, cast present, no saturation. */
+    CHECK(dabs(sta_center.mean_y - 150.0) < 3.0, "%s: arm_a center baseline Y (%.2f)", id, sta_center.mean_y);
+    CHECK(dabs(sta_center.mean_u - 128.0) <= 1.0 && dabs(sta_center.mean_v - 128.0) <= 1.0,
+          "%s: arm_a center neutral chroma", id);
+    CHECK(sta_center.clip_fraction == 0.0 && sta_center.max_rgb < 250, "%s: arm_a center must not saturate", id);
     for (i = 0; i < 4; ++i) {
         const t_roi *roi = find_roi(m, corner_names[i]);
-        y_stats ya;
-        y_stats yb;
-        double ua;
-        double va;
-        double ub;
-        double vb;
-        roi_y_stats(&a, frame, roi, &ya);
-        roi_y_stats(&b, frame, roi, &yb);
-        roi_uv_mean(&a, frame, roi, &ua, &va);
-        roi_uv_mean(&b, frame, roi, &ub, &vb);
-        if (variant == TV_NOCHANGE) {
-            CHECK(ya.mean < ca.mean - 35.0, "%s: arm_a %s should be shaded (%.2f vs %.2f)", id, corner_names[i],
-                  ya.mean, ca.mean);
-            CHECK(yb.mean < cb.mean - 35.0, "%s: nochange arm_b %s should match arm_a shading", id, corner_names[i]);
-            CHECK((ua - 128.0) * (ub - 128.0) > 0.0, "%s: nochange chroma cast should match", id);
-        } else if (variant == TV_POSITIVE) {
-            CHECK(ya.mean < ca.mean - 35.0, "%s: arm_a %s should be shaded (%.2f vs %.2f)", id, corner_names[i],
-                  ya.mean, ca.mean);
-            CHECK(dabs(ua - 128.0) >= 5.0 && dabs(va - 128.0) >= 4.0,
-                  "%s: arm_a %s should have colour shading (u %.2f v %.2f)", id, corner_names[i], ua, va);
-            CHECK(yb.mean > cb.mean - 2.0 && yb.mean < cb.mean + 2.0,
-                  "%s: arm_b %s should be flat with center (%.2f vs %.2f)", id, corner_names[i], yb.mean, cb.mean);
-            CHECK(ub > 127.0 && ub < 129.0 && vb > 127.0 && vb < 129.0,
-                  "%s: arm_b %s should have neutral chroma (u %.2f v %.2f)", id, corner_names[i], ub, vb);
-        } else {
-            CHECK(ya.mean < ca.mean - 35.0, "%s: arm_a %s baseline shading", id, corner_names[i]);
-            CHECK(yb.mean > cb.mean + 50.0, "%s: arm_b %s overcorrection should be much brighter (%.2f vs %.2f)", id,
-                  corner_names[i], yb.mean, cb.mean);
-            CHECK((ua - 128.0) * (ub - 128.0) < -25.0 && (va - 128.0) * (vb - 128.0) < -10.0,
-                  "%s: arm_b %s colour cast should reverse arm_a (ua %.1f ub %.1f va %.1f vb %.1f)", id,
-                  corner_names[i], ua, ub, va, vb);
+        double dark_pct;
+        alsc_roi_stats_compute(&a, frame, roi, &sta_corner[i]);
+        alsc_roi_stats_compute(&b, frame, roi, &stb_corner[i]);
+        CHECK(sta_corner[i].mean_y < sta_center.mean_y - 35.0, "%s: arm_a %s should be shaded (%.2f vs %.2f)", id,
+              corner_names[i], sta_corner[i].mean_y, sta_center.mean_y);
+        CHECK(dabs(sta_corner[i].mean_u - 128.0) >= 5.0 && dabs(sta_corner[i].mean_v - 128.0) >= 4.0,
+              "%s: arm_a %s should have colour shading (u %.2f v %.2f)", id, corner_names[i],
+              sta_corner[i].mean_u, sta_corner[i].mean_v);
+        CHECK(sta_corner[i].clip_fraction == 0.0 && sta_corner[i].max_rgb < 250,
+              "%s: arm_a %s must not saturate (clip %.2f%%, maxRGB %d)", id, corner_names[i],
+              100.0 * sta_corner[i].clip_fraction, sta_corner[i].max_rgb);
+        dark_pct = (sta_center.mean_luma - sta_corner[i].mean_luma) / sta_center.mean_luma * 100.0;
+        if (dark_pct > a_dark_pct) {
+            a_dark_pct = dark_pct;
         }
+        if (sta_corner[i].clip_fraction >= 0.05 || sta_corner[i].mean_luma >= 245.0) {
+            ++a_saturated_rois;
+        }
+    }
+    CHECK(a_saturated_rois == 0, "%s: arm_a must not trigger ALSC saturation guard", id);
+    CHECK(a_dark_pct > 35.0, "%s: arm_a worst dark corner deviation should be strong (%.2f%%)", id, a_dark_pct);
+
+    if (variant == TV_NOCHANGE) {
+        CHECK(dabs(stb_center.mean_y - sta_center.mean_y) < 0.01, "%s: nochange center must match arm_a", id);
+        for (i = 0; i < 4; ++i) {
+            CHECK(dabs(stb_corner[i].mean_y - sta_corner[i].mean_y) < 0.01 &&
+                      dabs(stb_corner[i].mean_u - sta_corner[i].mean_u) < 0.01 &&
+                      dabs(stb_corner[i].mean_v - sta_corner[i].mean_v) < 0.01,
+                  "%s: nochange %s must match arm_a", id, corner_names[i]);
+            CHECK(stb_corner[i].clip_fraction == 0.0, "%s: nochange %s must stay unsaturated", id, corner_names[i]);
+        }
+    } else if (variant == TV_POSITIVE) {
+        CHECK(dabs(stb_center.mean_y - 150.0) < 3.0, "%s: arm_b center baseline Y (%.2f)", id, stb_center.mean_y);
+        CHECK(dabs(stb_center.mean_u - 128.0) <= 1.0 && dabs(stb_center.mean_v - 128.0) <= 1.0,
+              "%s: arm_b center neutral chroma", id);
+        CHECK(stb_center.clip_fraction == 0.0 && stb_center.max_rgb < 250, "%s: arm_b center must not saturate", id);
+        for (i = 0; i < 4; ++i) {
+            CHECK(dabs(stb_corner[i].mean_y - stb_center.mean_y) <= 2.0,
+                  "%s: arm_b %s should be flat with center (%.2f vs %.2f)", id, corner_names[i],
+                  stb_corner[i].mean_y, stb_center.mean_y);
+            CHECK(dabs(stb_corner[i].mean_u - 128.0) <= 1.0 && dabs(stb_corner[i].mean_v - 128.0) <= 1.0,
+                  "%s: arm_b %s should have neutral chroma (u %.2f v %.2f)", id, corner_names[i],
+                  stb_corner[i].mean_u, stb_corner[i].mean_v);
+            CHECK(stb_corner[i].clip_fraction == 0.0 && stb_corner[i].max_rgb < 250,
+                  "%s: arm_b %s must not saturate", id, corner_names[i]);
+        }
+    } else if (variant == TV_SIDE_EFFECT) {
+        /*
+         * Unsaturated reverse luminance overcorrection: corners brighter than
+         * center, target deviation larger than arm_a's dark deviation (worse),
+         * with zero saturation (no pixel reaches max(R,G,B) >= 250 or mean
+         * luma >= 245) and neutral chroma.
+         */
+        CHECK(dabs(stb_center.mean_y - 150.0) < 3.0, "%s: arm_b center baseline Y (%.2f)", id, stb_center.mean_y);
+        CHECK(dabs(stb_center.mean_u - 128.0) <= 1.0 && dabs(stb_center.mean_v - 128.0) <= 1.0,
+              "%s: arm_b center neutral chroma", id);
+        CHECK(stb_center.clip_fraction == 0.0 && stb_center.max_rgb < 250, "%s: arm_b center must not saturate", id);
+        for (i = 0; i < 4; ++i) {
+            double over_pct;
+            double dev_pct;
+            CHECK(stb_corner[i].mean_y > stb_center.mean_y + 50.0,
+                  "%s: arm_b %s reverse overcorrection should be clearly brighter (%.2f vs %.2f)", id,
+                  corner_names[i], stb_corner[i].mean_y, stb_center.mean_y);
+            CHECK(dabs(stb_corner[i].mean_u - 128.0) <= 1.0 && dabs(stb_corner[i].mean_v - 128.0) <= 1.0,
+                  "%s: arm_b %s overcorrection should stay neutral chroma (u %.2f v %.2f)", id, corner_names[i],
+                  stb_corner[i].mean_u, stb_corner[i].mean_v);
+            CHECK(stb_corner[i].clip_fraction == 0.0,
+                  "%s: arm_b %s must be unsaturated under the 5%% clip guard (got %.2f%%)", id, corner_names[i],
+                  100.0 * stb_corner[i].clip_fraction);
+            CHECK(stb_corner[i].max_rgb < 250, "%s: arm_b %s max RGB %d must stay < 250", id, corner_names[i],
+                  stb_corner[i].max_rgb);
+            CHECK(stb_corner[i].mean_luma < 245.0, "%s: arm_b %s mean luma %.2f must stay < 245", id,
+                  corner_names[i], stb_corner[i].mean_luma);
+            CHECK(stb_corner[i].max_y < 235, "%s: arm_b %s must not hit limited-range ceiling (max Y %d)", id,
+                  corner_names[i], stb_corner[i].max_y);
+            if (stb_corner[i].clip_fraction >= 0.05 || stb_corner[i].mean_luma >= 245.0) {
+                ++b_saturated_rois;
+            }
+            over_pct = (stb_corner[i].mean_luma - stb_center.mean_luma) / stb_center.mean_luma * 100.0;
+            dev_pct = dabs(stb_corner[i].mean_luma - stb_center.mean_luma) / stb_center.mean_luma * 100.0;
+            if (over_pct > b_over_pct) {
+                b_over_pct = over_pct;
+            }
+            if (dev_pct > b_dev_pct) {
+                b_dev_pct = dev_pct;
+            }
+        }
+        CHECK(b_saturated_rois == 0, "%s: arm_b must not trigger ALSC saturation guard", id);
+        CHECK(b_over_pct >= 40.0, "%s: arm_b reverse overcompensation should be strong (%.2f%%)", id, b_over_pct);
+        CHECK(b_over_pct > a_dark_pct + 1.0,
+              "%s: arm_b overcompensation %.2f%% must exceed arm_a dark deviation %.2f%% by >1pp", id, b_over_pct,
+              a_dark_pct);
+        CHECK(b_dev_pct > a_dark_pct + 1.0,
+              "%s: arm_b worst corner deviation %.2f%% must exceed arm_a %.2f%% by >1pp", id, b_dev_pct,
+              a_dark_pct);
+    } else if (variant == TV_UNVERIFIED_NEGATIVE) {
+        /*
+         * Retained original saturated overcorrection negative self-check:
+         * corner pixels hit the limited-range ceiling and W5's saturation
+         * guard (clip_fraction >= 5%) must reject the case as unverified,
+         * never as an improvement.
+         */
+        for (i = 0; i < 4; ++i) {
+            CHECK(stb_corner[i].mean_y > stb_center.mean_y + 50.0,
+                  "%s: arm_b %s saturated overcorrection should be brighter (%.2f vs %.2f)", id,
+                  corner_names[i], stb_corner[i].mean_y, stb_center.mean_y);
+            CHECK(dabs(stb_corner[i].mean_y - 224.35) < 0.5,
+                  "%s: retained saturated arm_b %s Y mean should match original %.2f (got %.2f)", id,
+                  corner_names[i], 224.35, stb_corner[i].mean_y);
+            CHECK(stb_corner[i].max_y == 235, "%s: retained saturated arm_b %s must hit Y=235 ceiling", id,
+                  corner_names[i]);
+            CHECK(stb_corner[i].max_rgb == 255, "%s: retained saturated arm_b %s must clip to RGB 255", id,
+                  corner_names[i]);
+            CHECK(stb_corner[i].clip_fraction >= 0.05,
+                  "%s: retained saturated arm_b %s clip fraction %.2f%% must trigger W5 saturation guard", id,
+                  corner_names[i], 100.0 * stb_corner[i].clip_fraction);
+            CHECK((sta_corner[i].mean_u - 128.0) * (stb_corner[i].mean_u - 128.0) < -25.0 &&
+                      (sta_corner[i].mean_v - 128.0) * (stb_corner[i].mean_v - 128.0) < -10.0,
+                  "%s: arm_b %s retains original reverse colour cast (ua %.1f ub %.1f va %.1f vb %.1f)", id,
+                  corner_names[i], sta_corner[i].mean_u, stb_corner[i].mean_u, sta_corner[i].mean_v,
+                  stb_corner[i].mean_v);
+            if (stb_corner[i].clip_fraction >= 0.05 || stb_corner[i].mean_luma >= 245.0) {
+                ++b_saturated_rois;
+            }
+        }
+        CHECK(b_saturated_rois == 4, "%s: all four corner ROIs should trigger the saturation guard (got %d)", id,
+              b_saturated_rois);
     }
     free(a.data);
     free(b.data);
@@ -2113,6 +2285,10 @@ static void check_demosaic_case(const char *case_dir, const t_manifest *m, test_
     double energy_a;
     double energy_b;
     double energy_r;
+    size_t a_edges_diff = 0;
+    size_t a_other_diff = 0;
+    size_t b_lines_diff = 0;
+    size_t b_other_diff = 0;
 
     if (edges == NULL || lines == NULL || !ref->present || !ref->valid) {
         CHECK(0, "%s: edges/fine_lines ROI or full_color ref missing", id);
@@ -2153,6 +2329,55 @@ static void check_demosaic_case(const char *case_dir, const t_manifest *m, test_
         CHECK(max_b <= 4 && strong_b == 0, "%s: arm_b edges false colour should be removed (max %d)", id, max_b);
     }
 
+    /*
+     * Pixel-domain provenance of arm_a / arm_b relative to the full-color
+     * reference: arm_a only adds false color inside `edges`; the positive
+     * arm_b is the reference itself (so fine_lines is lossless); the blur
+     * counterexample only changes pixels inside `fine_lines`.
+     */
+    {
+        uint32_t y;
+        uint32_t x;
+        for (y = 0; y < r.height; ++y) {
+            for (x = 0; x < r.width; ++x) {
+                size_t off = ((size_t)y * r.width + x) * 3u;
+                int in_edges = x >= edges->x && x < edges->x + edges->width && y >= edges->y &&
+                               y < edges->y + edges->height;
+                int in_lines = x >= lines->x && x < lines->x + lines->width && y >= lines->y &&
+                               y < lines->y + lines->height;
+                int diff_a = memcmp(a.rgb + off, r.rgb + off, 3) != 0;
+                int diff_b = memcmp(b.rgb + off, r.rgb + off, 3) != 0;
+                if (diff_a) {
+                    if (in_edges) {
+                        ++a_edges_diff;
+                    } else {
+                        ++a_other_diff;
+                    }
+                }
+                if (diff_b) {
+                    if (in_lines) {
+                        ++b_lines_diff;
+                    } else {
+                        ++b_other_diff;
+                    }
+                }
+            }
+        }
+    }
+    CHECK(a_edges_diff > 0, "%s: arm_a should differ from reference inside edges ROI", id);
+    CHECK(a_other_diff == 0, "%s: arm_a must equal reference outside edges ROI (found %u changed pixels)", id,
+          (unsigned)a_other_diff);
+    if (variant == TV_POSITIVE) {
+        CHECK(b_lines_diff == 0 && b_other_diff == 0,
+              "%s: positive arm_b must equal full_color reference everywhere (lines diff %u, other diff %u)", id,
+              (unsigned)b_lines_diff, (unsigned)b_other_diff);
+    } else if (variant == TV_SIDE_EFFECT) {
+        CHECK(b_lines_diff > 0, "%s: blur counterexample must differ from reference in fine_lines ROI", id);
+        CHECK(b_other_diff == 0, "%s: blur counterexample must keep edges/other pixels equal to reference", id);
+    } else {
+        CHECK(b_lines_diff == 0 && b_other_diff > 0, "%s: nochange arm_b should show arm_a false color only", id);
+    }
+
     energy_r = roi_line_energy(&r, lines);
     energy_a = roi_line_energy(&a, lines);
     energy_b = roi_line_energy(&b, lines);
@@ -2162,8 +2387,9 @@ static void check_demosaic_case(const char *case_dir, const t_manifest *m, test_
         CHECK(energy_b > 70.0 && energy_b > energy_a - 1.0 && energy_b < energy_a + 1.0,
               "%s: nochange fine_lines must match arm_a", id);
     } else if (variant == TV_POSITIVE) {
-        CHECK(energy_b >= 0.85 * energy_a && energy_b <= 1.15 * energy_a,
-              "%s: arm_b positive fine_lines sharpness must be preserved (%.2f vs %.2f)", id, energy_b, energy_a);
+        CHECK(dabs(energy_b - energy_r) < 1e-9 && dabs(energy_a - energy_r) < 1e-9,
+              "%s: arm_b positive fine_lines must be lossless and equal to reference (b %.2f a %.2f ref %.2f)", id,
+              energy_b, energy_a, energy_r);
     } else {
         CHECK(energy_b <= 0.35 * energy_a, "%s: arm_b blur fine_lines energy should collapse (%.2f vs %.2f)", id,
               energy_b, energy_a);
@@ -2418,7 +2644,7 @@ static void test_generate_and_replay(void)
     scan_tree("selfcheck_a", &sa);
     scan_tree("selfcheck_b", &sb);
     CHECK(sa.error[0] == '\0' && sb.error[0] == '\0', "scan failed: %s / %s", sa.error, sb.error);
-    CHECK(sa.count == 60u, "expected 60 generated files, found %u", (unsigned)sa.count);
+    CHECK(sa.count == 63u, "expected 63 generated files, found %u", (unsigned)sa.count);
     CHECK(compare_scans(&sa, "selfcheck_a", &sb, "selfcheck_b"), "replay generation is not byte-identical");
 
     verify_tree("selfcheck_a");
