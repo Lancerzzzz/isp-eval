@@ -454,6 +454,304 @@ static void blur_roi_all_frames(mem_source *dst, const mem_source *src, const is
     }
 }
 
+static void copy_roi_temporal_blend_alpha(mem_source *dst, const mem_source *src, const isp_eval_roi *roi,
+                                         uint32_t frames, int alpha_percent)
+{
+    uint32_t t;
+    uint32_t dy;
+    uint32_t dx;
+
+    for (t = 0; t < frames; ++t) {
+        for (dy = 0; dy < roi->height; ++dy) {
+            uint32_t y = roi->y + dy;
+            const uint8_t *cur_row = src->frames[t].y + (size_t)y * (size_t)src->stride_y + (size_t)roi->x;
+            uint8_t *dst_row = dst->frames[t].y + (size_t)y * (size_t)dst->stride_y + (size_t)roi->x;
+            if (t == 0u || alpha_percent <= 0) {
+                memcpy(dst_row, cur_row, (size_t)roi->width);
+            } else {
+                const uint8_t *prev_row =
+                    src->frames[t - 1u].y + (size_t)y * (size_t)src->stride_y + (size_t)roi->x;
+                for (dx = 0; dx < roi->width; ++dx) {
+                    int v = ((100 - alpha_percent) * (int)cur_row[dx] + alpha_percent * (int)prev_row[dx] + 50) /
+                            100;
+                    dst_row[dx] = clamp_u8(v);
+                }
+            }
+        }
+    }
+}
+
+static uint32_t test_hash_u32(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+static int test_noise(uint32_t seed, uint32_t x, uint32_t y, uint32_t frame, int amp)
+{
+    uint32_t h;
+    int span;
+
+    if (amp <= 0) {
+        return 0;
+    }
+    h = test_hash_u32(seed ^ (x * 0x9e3779b1u) ^ (y * 0x85ebca6bu) ^ (frame * 0xc2b2ae35u));
+    span = 2 * amp + 1;
+    return (int)(h % (uint32_t)span) - amp;
+}
+
+static int round_to_int(double v)
+{
+    return v >= 0.0 ? (int)(v + 0.5) : (int)(v - 0.5);
+}
+
+static void paint_guard_bar_noisy(mem_source *s, uint32_t frame, const isp_eval_roi *roi, uint32_t lx, uint32_t ly,
+                                  uint32_t bw, uint32_t bh, uint8_t bg, uint8_t fg, int amp, uint32_t seed)
+{
+    uint32_t dy;
+    uint32_t dx;
+
+    for (dy = 0; dy < roi->height; ++dy) {
+        uint8_t *row = s->frames[frame].y + (size_t)(roi->y + dy) * (size_t)s->stride_y + (size_t)roi->x;
+        for (dx = 0; dx < roi->width; ++dx) {
+            row[dx] = clamp_u8((int)bg + test_noise(seed, roi->x + dx, roi->y + dy, frame, amp));
+        }
+    }
+    paint_const(s, frame, roi->x + lx, roi->y + ly, bw, bh, fg);
+}
+
+static void paint_guard_bar_clean(mem_source *s, uint32_t frame, const isp_eval_roi *roi, uint32_t lx, uint32_t ly,
+                                  uint32_t bw, uint32_t bh, uint8_t bg, uint8_t fg)
+{
+    paint_const(s, frame, roi->x, roi->y, roi->width, roi->height, bg);
+    paint_const(s, frame, roi->x + lx, roi->y + ly, bw, bh, fg);
+}
+
+static void paint_guard_bar_ghost_clean(mem_source *s, uint32_t frame, const isp_eval_roi *roi, uint32_t lx,
+                                        uint32_t ly, bool has_prev, uint32_t plx, uint32_t ply, bool has_prev2,
+                                        uint32_t p2lx, uint32_t p2ly, uint32_t bw, uint32_t bh, uint8_t bg, uint8_t fg,
+                                        uint8_t ghost1, uint8_t ghost2)
+{
+    paint_const(s, frame, roi->x, roi->y, roi->width, roi->height, bg);
+    if (has_prev2) {
+        paint_const(s, frame, roi->x + p2lx, roi->y + p2ly, bw, bh, ghost2);
+    }
+    if (has_prev) {
+        paint_const(s, frame, roi->x + plx, roi->y + ply, bw, bh, ghost1);
+    }
+    paint_const(s, frame, roi->x + lx, roi->y + ly, bw, bh, fg);
+}
+
+static void bar_pos(uint32_t frame, int dir_x, int dir_y, int speed, int start_x, int start_y, uint32_t *lx,
+                    uint32_t *ly)
+{
+    int x = start_x + dir_x * speed * (int)frame;
+    int y = start_y + dir_y * speed * (int)frame;
+
+    if (x < 0) {
+        x = 0;
+    }
+    if (y < 0) {
+        y = 0;
+    }
+    *lx = (uint32_t)x;
+    *ly = (uint32_t)y;
+}
+
+static void adjust_roi_brightness(mem_source *s, uint32_t frames, const isp_eval_roi *roi, double gain, int offset)
+{
+    uint32_t t;
+    uint32_t dy;
+    uint32_t dx;
+
+    for (t = 0; t < frames; ++t) {
+        for (dy = 0; dy < roi->height; ++dy) {
+            uint8_t *row = s->frames[t].y + (size_t)(roi->y + dy) * (size_t)s->stride_y + (size_t)roi->x;
+            for (dx = 0; dx < roi->width; ++dx) {
+                row[dx] = clamp_u8(round_to_int(gain * (double)row[dx] + (double)offset));
+            }
+        }
+    }
+}
+
+static int mild_blur_roi_all_frames(mem_source *s, const isp_eval_roi *roi, uint32_t frames, int blend_percent)
+{
+    size_t w = (size_t)roi->width;
+    size_t h = (size_t)roi->height;
+    uint8_t *orig = (uint8_t *)malloc(w * h);
+    uint32_t t;
+
+    if (orig == NULL) {
+        return 0;
+    }
+    for (t = 0; t < frames; ++t) {
+        size_t dy;
+        size_t dx;
+        for (dy = 0; dy < h; ++dy) {
+            const uint8_t *row =
+                s->frames[t].y + (size_t)(roi->y + (uint32_t)dy) * (size_t)s->stride_y + (size_t)roi->x;
+            memcpy(orig + dy * w, row, w);
+        }
+        for (dy = 0; dy < h; ++dy) {
+            uint8_t *row =
+                s->frames[t].y + (size_t)(roi->y + (uint32_t)dy) * (size_t)s->stride_y + (size_t)roi->x;
+            for (dx = 0; dx < w; ++dx) {
+                size_t y0 = dy > 0 ? dy - 1 : 0;
+                size_t y1 = dy + 1 < h ? dy + 1 : h - 1;
+                size_t x0 = dx > 0 ? dx - 1 : 0;
+                size_t x1 = dx + 1 < w ? dx + 1 : w - 1;
+                int sum = 0;
+                int count = 0;
+                size_t yy;
+                size_t xx;
+                int blurred;
+                int mixed;
+
+                for (yy = y0; yy <= y1; ++yy) {
+                    for (xx = x0; xx <= x1; ++xx) {
+                        sum += (int)orig[yy * w + xx];
+                        ++count;
+                    }
+                }
+                blurred = (sum + count / 2) / count;
+                mixed = ((100 - blend_percent) * (int)orig[dy * w + dx] + blend_percent * blurred + 50) / 100;
+                row[dx] = clamp_u8(mixed);
+            }
+        }
+    }
+    free(orig);
+    return 1;
+}
+
+#define BAR_W 32u
+#define BAR_H 20u
+#define BAR_SY 40u
+#define BAR_SU 36u
+#define BAR_FRAMES 4u
+#define BAR_BAR_W 6u
+#define BAR_BAR_H 8u
+
+static isp_eval_status run_scene(const isp_eval_manifest *m, mem_source *a, mem_source *b,
+                                 isp_eval_module_result *out, isp_eval_error *err);
+
+typedef struct bar_scene_opts {
+    int dir_x;
+    int dir_y;
+    int speed;
+    int start_x;
+    int start_y;
+    uint8_t bg;
+    uint8_t fg;
+    int noise_amp;
+    uint32_t noise_seed;
+    bool ghost;
+    double ghost_alpha1;
+    double ghost_alpha2;
+    int mild_blur_percent;
+    double global_gain;
+    int global_offset;
+} bar_scene_opts;
+
+static void bar_opts_default(bar_scene_opts *o)
+{
+    memset(o, 0, sizeof(*o));
+    o->dir_x = 1;
+    o->dir_y = 0;
+    o->speed = 2;
+    o->start_x = 1;
+    o->start_y = 1;
+    o->bg = 80u;
+    o->fg = 200u;
+    o->noise_amp = 9;
+    o->noise_seed = 7001u;
+    o->ghost = false;
+    o->ghost_alpha1 = 0.5;
+    o->ghost_alpha2 = 0.25;
+    o->mild_blur_percent = 0;
+    o->global_gain = 1.0;
+    o->global_offset = 0;
+}
+
+static isp_eval_status run_bar_scene(const bar_scene_opts *o, isp_eval_module_result *out, isp_eval_error *err)
+{
+    isp_eval_manifest m;
+    mem_source *a;
+    mem_source *b;
+    const isp_eval_roi *primary;
+    const isp_eval_roi *guard;
+    isp_eval_status st;
+    uint8_t ghost1;
+    uint8_t ghost2;
+    uint32_t t;
+
+    manifest_setup(&m, BAR_W, BAR_H, BAR_FRAMES, 0u, BAR_FRAMES, 0u);
+    if (add_roi(&m, "wall", 2u, 2u, 8u, 12u, ISP_EVAL_ROI_PRIMARY) == (size_t)-1 ||
+        add_roi(&m, "moving", 12u, 2u, 18u, 14u, ISP_EVAL_ROI_GUARD) == (size_t)-1) {
+        return ISP_EVAL_ERR_INTERNAL;
+    }
+    primary = &m.rois[0];
+    guard = &m.rois[1];
+    a = mem_create_nv12(BAR_W, BAR_H, BAR_FRAMES, BAR_FRAMES, BAR_SY, BAR_SU, ISP_EVAL_RANGE_FULL,
+                        ISP_EVAL_MATRIX_BT709);
+    b = mem_create_nv12(BAR_W, BAR_H, BAR_FRAMES, BAR_FRAMES, BAR_SY, BAR_SU, ISP_EVAL_RANGE_FULL,
+                        ISP_EVAL_MATRIX_BT709);
+    if (a == NULL || b == NULL) {
+        mem_free(a);
+        mem_free(b);
+        return ISP_EVAL_ERR_NO_MEMORY;
+    }
+    fill_primary_noise(a, BAR_FRAMES, primary, 100u, 6, 6001u);
+    fill_primary_noise(b, BAR_FRAMES, primary, 100u, 1, 6002u);
+    ghost1 = clamp_u8(round_to_int((double)o->bg + ((double)o->fg - (double)o->bg) * o->ghost_alpha1));
+    ghost2 = clamp_u8(round_to_int((double)o->bg + ((double)o->fg - (double)o->bg) * o->ghost_alpha2));
+
+    for (t = 0; t < BAR_FRAMES; ++t) {
+        uint32_t lx;
+        uint32_t ly;
+
+        bar_pos(t, o->dir_x, o->dir_y, o->speed, o->start_x, o->start_y, &lx, &ly);
+        paint_guard_bar_noisy(a, t, guard, lx, ly, BAR_BAR_W, BAR_BAR_H, o->bg, o->fg, o->noise_amp,
+                              o->noise_seed);
+        if (o->ghost) {
+            uint32_t plx = 0u;
+            uint32_t ply = 0u;
+            uint32_t p2lx = 0u;
+            uint32_t p2ly = 0u;
+            bool has_prev = t >= 1u;
+            bool has_prev2 = t >= 2u;
+            if (has_prev) {
+                bar_pos(t - 1u, o->dir_x, o->dir_y, o->speed, o->start_x, o->start_y, &plx, &ply);
+            }
+            if (has_prev2) {
+                bar_pos(t - 2u, o->dir_x, o->dir_y, o->speed, o->start_x, o->start_y, &p2lx, &p2ly);
+            }
+            paint_guard_bar_ghost_clean(b, t, guard, lx, ly, has_prev, plx, ply, has_prev2, p2lx, p2ly,
+                                        BAR_BAR_W, BAR_BAR_H, o->bg, o->fg, ghost1, ghost2);
+        } else {
+            paint_guard_bar_clean(b, t, guard, lx, ly, BAR_BAR_W, BAR_BAR_H, o->bg, o->fg);
+        }
+    }
+    if (!o->ghost && o->mild_blur_percent > 0) {
+        if (!mild_blur_roi_all_frames(b, guard, BAR_FRAMES, o->mild_blur_percent)) {
+            mem_free(a);
+            mem_free(b);
+            return ISP_EVAL_ERR_NO_MEMORY;
+        }
+    }
+    if (!o->ghost && (o->global_gain != 1.0 || o->global_offset != 0)) {
+        adjust_roi_brightness(b, BAR_FRAMES, guard, o->global_gain, o->global_offset);
+    }
+
+    st = run_scene(&m, a, b, out, err);
+    mem_free(a);
+    mem_free(b);
+    return st;
+}
+
 static double expected_roi_std(const mem_source *s, const isp_eval_roi *roi, uint32_t start, uint32_t count)
 {
     double total_std = 0.0;
@@ -549,6 +847,7 @@ static int test_improved_clean(void)
     const isp_eval_metric_result *md;
     const isp_eval_metric_result *mm;
     const isp_eval_metric_result *mtex;
+    const isp_eval_metric_result *ml;
 
     manifest_setup(&m, TW, TH, 6u, 0u, 6u, 0u);
     CHECK(add_roi(&m, "wall", 2u, 2u, 8u, 8u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
@@ -575,6 +874,7 @@ static int test_improved_clean(void)
     md = metric_of(&res, "guard_detail_gradient");
     mm = metric_of(&res, "primary_mean_luma");
     mtex = metric_of(&res, "primary_spatial_texture");
+    ml = metric_of(&res, "guard_lag_residual_coeff");
     CHECK(mt != NULL && mt->valid && mt->role == ISP_EVAL_METRIC_ROLE_TARGET);
     CHECK(mt->direction == ISP_EVAL_DIR_LOWER_IS_BETTER);
     CHECK(strcmp(mt->unit, "Y code") == 0);
@@ -585,7 +885,9 @@ static int test_improved_clean(void)
     CHECK(md != NULL && md->valid && fabs(md->a_value - md->b_value) < 1.0e-9);
     CHECK(mm != NULL && mm->valid && fabs(mm->a_value - mm->b_value) < 2.0);
     CHECK(mtex != NULL && mtex->valid);
-    CHECK(res.metric_count == 7u);
+    CHECK(ml != NULL && ml->valid && fabs(ml->a_value) < 1.0e-12 && fabs(ml->b_value) < 0.15);
+    CHECK(ml->direction == ISP_EVAL_DIR_LOWER_IS_BETTER && strcmp(ml->unit, "ratio") == 0);
+    CHECK(res.metric_count == 8u);
 
     mem_free(a);
     mem_free(b);
@@ -674,6 +976,7 @@ static int test_ghosting_cost(void)
     isp_eval_status st;
     const isp_eval_metric_result *mt;
     const isp_eval_metric_result *mg;
+    const isp_eval_metric_result *ml;
 
     manifest_setup(&m, TW, TH, 6u, 0u, 6u, 0u);
     CHECK(add_roi(&m, "wall", 2u, 2u, 8u, 8u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
@@ -693,11 +996,13 @@ static int test_ghosting_cost(void)
     CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
     CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED_WITH_COST);
     CHECK(strcmp(res.verdict_reason, "target_improved_with_side_effect_cost") == 0);
-    CHECK(note_contains(&res, "guard_ghost_ratio"));
+    CHECK(note_contains(&res, "guard_lag_residual_coeff"));
     mg = metric_of(&res, "guard_ghost_ratio");
+    ml = metric_of(&res, "guard_lag_residual_coeff");
     CHECK(mg != NULL && mg->valid);
     CHECK(fabs(mg->a_value) < 1.0e-12);
     CHECK(mg->b_value >= 0.40);
+    CHECK(ml != NULL && ml->valid && fabs(ml->a_value) < 1.0e-12 && ml->b_value >= 0.15);
     mt = metric_of(&res, "temporal_std");
     CHECK(mt != NULL && mt->valid && mt->a_value > mt->b_value + 1.0);
 
@@ -716,6 +1021,7 @@ static int test_overblur_detail_cost(void)
     isp_eval_status st;
     const isp_eval_metric_result *mt;
     const isp_eval_metric_result *md;
+    const isp_eval_metric_result *ml;
 
     manifest_setup(&m, TW, TH, 6u, 0u, 6u, 0u);
     CHECK(add_roi(&m, "wall", 2u, 2u, 8u, 8u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
@@ -735,9 +1041,12 @@ static int test_overblur_detail_cost(void)
     CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
     CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED_WITH_COST);
     CHECK(note_contains(&res, "guard_detail_loss"));
+    CHECK(!note_contains(&res, "guard_lag_residual_coeff"));
     md = metric_of(&res, "guard_detail_gradient");
     CHECK(md != NULL && md->valid && md->a_value > md->b_value);
     CHECK((md->a_value - md->b_value) / md->a_value >= 0.20);
+    ml = metric_of(&res, "guard_lag_residual_coeff");
+    CHECK(ml != NULL && ml->valid && ml->b_value < 0.15);
     mt = metric_of(&res, "temporal_std");
     CHECK(mt != NULL && mt->valid && mt->a_value > mt->b_value + 1.0);
 
@@ -1199,6 +1508,8 @@ static int test_no_guard_and_no_motion(void)
         mg = metric_of(&res, "guard_ghost_ratio");
         CHECK(mt != NULL && mt->valid && mt->a_value > mt->b_value + 1.0);
         CHECK(mg != NULL && !mg->valid && strcmp(mg->invalid_reason, "missing_roi:guard") == 0);
+        mg = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(mg != NULL && !mg->valid && strcmp(mg->invalid_reason, "missing_roi:guard") == 0);
         mem_free(a);
         mem_free(b);
     }
@@ -1232,6 +1543,8 @@ static int test_no_guard_and_no_motion(void)
         CHECK(strcmp(res.verdict_reason, "side_effect_not_measured") == 0);
         CHECK(note_contains(&res, "no_motion_evidence"));
         mg = metric_of(&res, "guard_ghost_ratio");
+        CHECK(mg != NULL && !mg->valid && strcmp(mg->invalid_reason, "no_motion_evidence") == 0);
+        mg = metric_of(&res, "guard_lag_residual_coeff");
         CHECK(mg != NULL && !mg->valid && strcmp(mg->invalid_reason, "no_motion_evidence") == 0);
         mem_free(a);
         mem_free(b);
@@ -1276,6 +1589,8 @@ static int test_no_guard_and_no_motion(void)
         CHECK(note_contains(&res, "guard_detail_loss"));
         CHECK(note_contains(&res, "motion_not_observed"));
         mg = metric_of(&res, "guard_ghost_ratio");
+        CHECK(mg != NULL && !mg->valid && strcmp(mg->invalid_reason, "no_motion_evidence") == 0);
+        mg = metric_of(&res, "guard_lag_residual_coeff");
         CHECK(mg != NULL && !mg->valid && strcmp(mg->invalid_reason, "no_motion_evidence") == 0);
         mem_free(a);
         mem_free(b);
@@ -1556,6 +1871,303 @@ static int test_minimum_two_frames(void)
     return 0;
 }
 
+static int test_lag_motion_directions_speeds(void)
+{
+    static const struct {
+        int dir_x;
+        int dir_y;
+        int speed;
+        int start_x;
+        int start_y;
+    } cases[] = {
+        {1, 0, 1, 1, 2},  /* right, 1 px/frame */
+        {1, 0, 3, 0, 2},  /* right, 3 px/frame */
+        {-1, 0, 2, 8, 2}, /* left, 2 px/frame */
+        {0, 1, 1, 4, 1},  /* down, 1 px/frame */
+        {0, -1, 2, 3, 6}, /* up, 2 px/frame */
+        {1, 1, 1, 2, 1},  /* diagonal right-down */
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        bar_scene_opts o;
+        isp_eval_module_result res;
+        isp_eval_error err;
+        isp_eval_status st;
+        const isp_eval_metric_result *mt;
+        const isp_eval_metric_result *ml;
+
+        bar_opts_default(&o);
+        o.dir_x = cases[i].dir_x;
+        o.dir_y = cases[i].dir_y;
+        o.speed = cases[i].speed;
+        o.start_x = cases[i].start_x;
+        o.start_y = cases[i].start_y;
+        o.ghost = false;
+        st = run_bar_scene(&o, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.target_outcome == ISP_EVAL_OUTCOME_IMPROVED);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+        mt = metric_of(&res, "temporal_std");
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(mt != NULL && mt->valid && mt->a_value > mt->b_value + 1.0);
+        CHECK(ml != NULL && ml->valid && fabs(ml->a_value) < 1.0e-12 && ml->b_value < 0.15);
+        CHECK(ml->b_value > -0.15);
+        CHECK(note_contains(&res, "motion_present"));
+        CHECK(!note_contains(&res, "guard_lag_residual_coeff"));
+
+        o.ghost = true;
+        st = run_bar_scene(&o, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.target_outcome == ISP_EVAL_OUTCOME_IMPROVED);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED_WITH_COST);
+        CHECK(note_contains(&res, "guard_lag_residual_coeff"));
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(ml != NULL && ml->valid && fabs(ml->a_value) < 1.0e-12 && ml->b_value >= 0.15);
+    }
+
+    /* Inverted polarity: dark moving bar on a bright background. */
+    {
+        bar_scene_opts o;
+        isp_eval_module_result res;
+        isp_eval_error err;
+        isp_eval_status st;
+        const isp_eval_metric_result *ml;
+
+        bar_opts_default(&o);
+        o.dir_x = -1;
+        o.speed = 2;
+        o.start_x = 8;
+        o.start_y = 2;
+        o.bg = 170u;
+        o.fg = 60u;
+        o.noise_amp = 9;
+        st = run_bar_scene(&o, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(ml != NULL && ml->valid && ml->b_value < 0.15 && ml->b_value > -0.15);
+
+        o.ghost = true;
+        st = run_bar_scene(&o, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED_WITH_COST);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(ml != NULL && ml->valid && ml->b_value >= 0.15);
+    }
+    return 0;
+}
+
+static int test_lag_noise_levels(void)
+{
+    static const int noise_levels[] = {0, 5, 9, 15};
+    size_t i;
+
+    for (i = 0; i < sizeof(noise_levels) / sizeof(noise_levels[0]); ++i) {
+        bar_scene_opts o;
+        isp_eval_module_result res;
+        isp_eval_error err;
+        isp_eval_status st;
+        const isp_eval_metric_result *ml;
+
+        bar_opts_default(&o);
+        o.noise_amp = noise_levels[i];
+        o.noise_seed = 7100u + (uint32_t)i * 17u;
+        o.ghost = false;
+        st = run_bar_scene(&o, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(ml != NULL && ml->valid && ml->b_value < 0.15 && ml->b_value > -0.15);
+
+        o.ghost = true;
+        st = run_bar_scene(&o, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED_WITH_COST);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(ml != NULL && ml->valid && ml->b_value >= 0.15);
+    }
+    return 0;
+}
+
+static int test_lag_false_positive_filters(void)
+{
+    bar_scene_opts o;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    isp_eval_status st;
+    const isp_eval_metric_result *ml;
+    const isp_eval_metric_result *mt;
+
+    /* Global guard offset must not be projected as temporal lag. */
+    bar_opts_default(&o);
+    o.global_offset = 20;
+    st = run_bar_scene(&o, &res, &err);
+    CHECK(st == ISP_EVAL_OK);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    ml = metric_of(&res, "guard_lag_residual_coeff");
+    CHECK(ml != NULL && ml->valid && fabs(ml->b_value) < 0.15);
+    CHECK(!note_contains(&res, "guard_lag_residual_coeff"));
+
+    /* Global guard gain (darkening / brightening) must not be projected as lag. */
+    bar_opts_default(&o);
+    o.global_gain = 0.9;
+    st = run_bar_scene(&o, &res, &err);
+    CHECK(st == ISP_EVAL_OK);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    ml = metric_of(&res, "guard_lag_residual_coeff");
+    CHECK(ml != NULL && ml->valid && fabs(ml->b_value) < 0.15);
+
+    bar_opts_default(&o);
+    o.global_gain = 1.1;
+    st = run_bar_scene(&o, &res, &err);
+    CHECK(st == ISP_EVAL_OK);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    ml = metric_of(&res, "guard_lag_residual_coeff");
+    CHECK(ml != NULL && ml->valid && fabs(ml->b_value) < 0.15);
+
+    /* Mild spatial smoothing is modeled by the spatial nuisance term, not lag. */
+    bar_opts_default(&o);
+    o.mild_blur_percent = 15;
+    st = run_bar_scene(&o, &res, &err);
+    CHECK(st == ISP_EVAL_OK);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    ml = metric_of(&res, "guard_lag_residual_coeff");
+    CHECK(ml != NULL && ml->valid && fabs(ml->b_value) < 0.15);
+    CHECK(!note_contains(&res, "guard_lag_residual_coeff"));
+
+    /* Mild temporal smoothing below the empirical lag threshold: not a cost. */
+    {
+        isp_eval_manifest m;
+        mem_source *a;
+        mem_source *b;
+
+        manifest_setup(&m, TW, TH, 6u, 0u, 6u, 0u);
+        CHECK(add_roi(&m, "wall", 2u, 2u, 8u, 8u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+        CHECK(add_roi(&m, "moving", 12u, 2u, 10u, 10u, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+        a = mem_create_nv12(TW, TH, 6u, 6u, TSY, TSU, ISP_EVAL_RANGE_FULL, ISP_EVAL_MATRIX_BT709);
+        b = mem_create_nv12(TW, TH, 6u, 6u, TSY, TSU, ISP_EVAL_RANGE_FULL, ISP_EVAL_MATRIX_BT709);
+        CHECK(a != NULL && b != NULL);
+        fill_primary_noise(a, 6u, &m.rois[0], 100u, 6, 7201u);
+        fill_guard_motion(a, 6u, &m.rois[1]);
+        copy_all_y(b, a, 6u);
+        fill_primary_noise(b, 6u, &m.rois[0], 100u, 1, 7202u);
+        copy_roi_temporal_blend_alpha(b, a, &m.rois[1], 6u, 10);
+        st = run_scene(&m, a, b, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+        mt = metric_of(&res, "temporal_std");
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(mt != NULL && mt->valid && mt->a_value > mt->b_value + 1.0);
+        CHECK(ml != NULL && ml->valid && ml->b_value < 0.15 && ml->b_value > 0.02);
+        mem_free(a);
+        mem_free(b);
+    }
+    return 0;
+}
+
+static int test_lag_invalid_evidence(void)
+{
+    isp_eval_module_result res;
+    isp_eval_error err;
+    isp_eval_status st;
+    const isp_eval_metric_result *ml;
+    const isp_eval_metric_result *mt;
+    uint32_t t;
+
+    /* (a) Guard ROI moves on every pixel between every scoring pair:
+       no static control pixels -> global brightness cannot be separated. */
+    {
+        isp_eval_manifest m;
+        mem_source *a;
+        mem_source *b;
+        manifest_setup(&m, TW, TH, 4u, 0u, 4u, 0u);
+        CHECK(add_roi(&m, "wall", 2u, 2u, 8u, 8u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+        CHECK(add_roi(&m, "moving", 12u, 2u, 10u, 8u, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+        a = mem_create_nv12(TW, TH, 4u, 4u, TSY, TSU, ISP_EVAL_RANGE_FULL, ISP_EVAL_MATRIX_BT709);
+        b = mem_create_nv12(TW, TH, 4u, 4u, TSY, TSU, ISP_EVAL_RANGE_FULL, ISP_EVAL_MATRIX_BT709);
+        CHECK(a != NULL && b != NULL);
+        fill_primary_noise(a, 4u, &m.rois[0], 100u, 6, 7301u);
+        for (t = 0; t < 4u; ++t) {
+            paint_const(a, t, m.rois[1].x, m.rois[1].y, m.rois[1].width, m.rois[1].height,
+                        (t % 2u) == 0u ? 80u : 200u);
+        }
+        copy_all_y(b, a, 4u);
+        fill_primary_noise(b, 4u, &m.rois[0], 100u, 1, 7302u);
+        st = run_scene(&m, a, b, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.target_outcome == ISP_EVAL_OUTCOME_IMPROVED);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+        CHECK(strcmp(res.verdict_reason, "side_effect_not_measured") == 0);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_UNMEASURED);
+        CHECK(note_contains(&res, "insufficient_static_control"));
+        CHECK(note_contains(&res, "not clean"));
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(ml != NULL && !ml->valid && strcmp(ml->invalid_reason, "insufficient_static_control") == 0);
+        mem_free(a);
+        mem_free(b);
+    }
+
+    /* (b) Static control exists and motion exists, but the only transition is
+       toward foreground (no vacated background pixel) -> no lag projection. */
+    {
+        isp_eval_manifest m;
+        mem_source *a;
+        mem_source *b;
+        uint32_t dy;
+        uint32_t dx;
+        manifest_setup(&m, TW, TH, 4u, 0u, 4u, 0u);
+        CHECK(add_roi(&m, "wall", 2u, 2u, 8u, 8u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+        CHECK(add_roi(&m, "moving", 12u, 2u, 10u, 4u, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+        a = mem_create_nv12(TW, TH, 4u, 4u, TSY, TSU, ISP_EVAL_RANGE_FULL, ISP_EVAL_MATRIX_BT709);
+        b = mem_create_nv12(TW, TH, 4u, 4u, TSY, TSU, ISP_EVAL_RANGE_FULL, ISP_EVAL_MATRIX_BT709);
+        CHECK(a != NULL && b != NULL);
+        fill_primary_noise(a, 4u, &m.rois[0], 100u, 6, 7311u);
+        for (t = 0; t < 4u; ++t) {
+            for (dy = 0; dy < m.rois[1].height; ++dy) {
+                uint8_t *row = a->frames[t].y + (size_t)(m.rois[1].y + dy) * (size_t)a->stride_y +
+                               (size_t)m.rois[1].x;
+                for (dx = 0; dx < m.rois[1].width; ++dx) {
+                    if (dx < 5u) {
+                        row[dx] = 80u;
+                    } else {
+                        row[dx] = (t == 0u) ? 80u : 200u;
+                    }
+                }
+            }
+        }
+        copy_all_y(b, a, 4u);
+        fill_primary_noise(b, 4u, &m.rois[0], 100u, 1, 7312u);
+        st = run_scene(&m, a, b, &res, &err);
+        CHECK(st == ISP_EVAL_OK);
+        CHECK(res.target_outcome == ISP_EVAL_OUTCOME_IMPROVED);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+        CHECK(strcmp(res.verdict_reason, "side_effect_not_measured") == 0);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_UNMEASURED);
+        CHECK(note_contains(&res, "insufficient_vacated_motion_evidence"));
+        CHECK(note_contains(&res, "not clean"));
+        mt = metric_of(&res, "temporal_std");
+        ml = metric_of(&res, "guard_lag_residual_coeff");
+        CHECK(mt != NULL && mt->valid && mt->a_value > mt->b_value + 1.0);
+        CHECK(ml != NULL && !ml->valid &&
+              strcmp(ml->invalid_reason, "insufficient_vacated_motion_evidence") == 0);
+        mem_free(a);
+        mem_free(b);
+    }
+    return 0;
+}
+
 int main(void)
 {
     int failed = 0;
@@ -1576,6 +2188,10 @@ int main(void)
     failed |= test_stride_and_boundary();
     failed |= test_multiple_primary_pooling();
     failed |= test_minimum_two_frames();
+    failed |= test_lag_motion_directions_speeds();
+    failed |= test_lag_noise_levels();
+    failed |= test_lag_false_positive_filters();
+    failed |= test_lag_invalid_evidence();
 
     if (failed) {
         printf("3dnr test: FAILED (%d checks before failure)\n", g_checks);
