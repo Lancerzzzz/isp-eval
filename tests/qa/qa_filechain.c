@@ -9,8 +9,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define QA_EXPECTED_GENERATED_FILES 60u
-#define QA_EXPECTED_GENERATED_BYTES 684404u
+#define QA_EXPECTED_GENERATED_FILES 63u
+#define QA_EXPECTED_GENERATED_BYTES 704255u
 
 static int path_is_absolute(const char *p)
 {
@@ -554,19 +554,6 @@ static void roi_y_stats(const qa_image *img, const qa_roi_expect *roi, qa_y_stat
     out->max = maxv;
 }
 
-static double roi_mean_chroma(const qa_image *img, const qa_roi_expect *roi, int is_v)
-{
-    double sum = 0.0;
-    uint32_t x, y;
-    uint32_t count = roi->width * roi->height;
-    for (y = roi->y; y < roi->y + roi->height; ++y) {
-        for (x = roi->x; x < roi->x + roi->width; ++x) {
-            sum += (double)(is_v ? qa_img_v(img, x, y) : qa_img_u(img, x, y));
-        }
-    }
-    return sum / (double)count;
-}
-
 static size_t roi_count_y_value(const qa_image *img, const qa_roi_expect *roi, uint32_t value)
 {
     size_t count = 0;
@@ -828,50 +815,172 @@ static void verify_hdrwdr(qa_ctx *ctx, const qa_case_expect *c, const qa_images 
     }
 }
 
+static unsigned qa_round_u8(double v)
+{
+    if (v <= 0.0) {
+        return 0u;
+    }
+    if (v >= 255.0) {
+        return 255u;
+    }
+    return (unsigned)(v + 0.5);
+}
+
+/* Frozen contract §1.3 NV12 limited BT.709 -> RGB8 conversion (QA copy). */
+static void qa_nv12_limited_bt709_rgb(uint8_t y8, uint8_t u8, uint8_t v8, unsigned rgb[3])
+{
+    const double kr = 0.2126;
+    const double kb = 0.0722;
+    const double kg = 1.0 - 0.2126 - 0.0722;
+    double yp = ((double)y8 - 16.0) * (255.0 / 219.0);
+    double cb = ((double)u8 - 128.0) * (255.0 / 224.0);
+    double cr = ((double)v8 - 128.0) * (255.0 / 224.0);
+    rgb[0] = qa_round_u8(yp + 2.0 * (1.0 - kr) * cr);
+    rgb[1] = qa_round_u8(yp - (2.0 * kb * (1.0 - kb) / kg) * cb - (2.0 * kr * (1.0 - kr) / kg) * cr);
+    rgb[2] = qa_round_u8(yp + 2.0 * (1.0 - kb) * cb);
+}
+
+typedef struct qa_alsc_roi_stats {
+    double mean_y;
+    double mean_u;
+    double mean_v;
+    double mean_luma;
+    double clip_fraction;
+    unsigned max_y;
+    unsigned max_rgb;
+} qa_alsc_roi_stats;
+
+static void qa_alsc_roi_compute(const qa_image *img, const qa_roi_expect *roi, qa_alsc_roi_stats *out)
+{
+    double sum_y = 0.0, sum_u = 0.0, sum_v = 0.0, sum_luma = 0.0;
+    size_t count = 0, clipped = 0;
+    unsigned max_y = 0u, max_rgb = 0u;
+    uint32_t x, y;
+    for (y = roi->y; y < roi->y + roi->height; ++y) {
+        for (x = roi->x; x < roi->x + roi->width; ++x) {
+            unsigned y8 = qa_img_y(img, x, y);
+            unsigned u8 = qa_img_u(img, x, y);
+            unsigned v8 = qa_img_v(img, x, y);
+            unsigned rgb[3];
+            unsigned mx;
+            qa_nv12_limited_bt709_rgb((uint8_t)y8, (uint8_t)u8, (uint8_t)v8, rgb);
+            mx = rgb[0];
+            if (rgb[1] > mx) mx = rgb[1];
+            if (rgb[2] > mx) mx = rgb[2];
+            if (mx >= 250u) {
+                ++clipped;
+            }
+            if (y8 > max_y) max_y = y8;
+            if (mx > max_rgb) max_rgb = mx;
+            sum_y += (double)y8;
+            sum_u += (double)u8;
+            sum_v += (double)v8;
+            sum_luma += 0.2126 * (double)rgb[0] + 0.7152 * (double)rgb[1] + 0.0722 * (double)rgb[2];
+            ++count;
+        }
+    }
+    out->mean_y = sum_y / (double)count;
+    out->mean_u = sum_u / (double)count;
+    out->mean_v = sum_v / (double)count;
+    out->mean_luma = sum_luma / (double)count;
+    out->clip_fraction = (double)clipped / (double)count;
+    out->max_y = max_y;
+    out->max_rgb = max_rgb;
+}
+
+static void qa_alsc_frame_compute(const qa_image *img, double *clip_fraction, unsigned *max_rgb,
+                                  unsigned *max_y)
+{
+    size_t count = 0, clipped = 0;
+    unsigned mr = 0u, my = 0u;
+    uint32_t x, y;
+    for (y = 0; y < img->height; ++y) {
+        for (x = 0; x < img->width; ++x) {
+            unsigned y8 = qa_img_y(img, x, y);
+            unsigned rgb[3];
+            unsigned mx;
+            qa_nv12_limited_bt709_rgb((uint8_t)y8, qa_img_u(img, x, y), qa_img_v(img, x, y), rgb);
+            mx = rgb[0];
+            if (rgb[1] > mx) mx = rgb[1];
+            if (rgb[2] > mx) mx = rgb[2];
+            if (mx >= 250u) ++clipped;
+            if (mx > mr) mr = mx;
+            if (y8 > my) my = y8;
+            ++count;
+        }
+    }
+    *clip_fraction = (double)clipped / (double)count;
+    *max_rgb = mr;
+    *max_y = my;
+}
+
+static double qa_alsc_deviation_pct(double center_luma, const qa_alsc_roi_stats stats[5])
+{
+    double worst = 0.0;
+    size_t i;
+    for (i = 1; i < 5; ++i) {
+        double dev = fabs(center_luma - stats[i].mean_luma) / center_luma * 100.0;
+        if (dev > worst) worst = dev;
+    }
+    return worst;
+}
+
+static double qa_alsc_overcomp_pct(double center_luma, const qa_alsc_roi_stats stats[5])
+{
+    double worst = 0.0;
+    size_t i;
+    for (i = 1; i < 5; ++i) {
+        double over = (stats[i].mean_luma - center_luma) / center_luma * 100.0;
+        if (over > worst) worst = over;
+    }
+    return worst;
+}
+
 static void verify_alsc(qa_ctx *ctx, const qa_case_expect *c, const qa_images *a, const qa_images *b)
 {
     enum { QA_ALSC_ROIS = 5 };
-    double ay[QA_ALSC_ROIS], au[QA_ALSC_ROIS], av[QA_ALSC_ROIS];
-    double by[QA_ALSC_ROIS], bu[QA_ALSC_ROIS], bv[QA_ALSC_ROIS];
+    qa_alsc_roi_stats as[QA_ALSC_ROIS], bs[QA_ALSC_ROIS];
+    double a_clip, b_clip, a_dev, b_dev, a_over, b_over;
+    unsigned a_max_rgb, b_max_rgb, a_max_y, b_max_y;
     size_t i;
-    double err_a = 0.0, err_b = 0.0;
 
     QA_CHECK(ctx, a->count == 1 && b->count == 1, "%s: expected single frame", c->case_id);
     if (a->count < 1 || b->count < 1) {
         return;
     }
     for (i = 0; i < QA_ALSC_ROIS; ++i) {
-        qa_y_stats sa, sb;
-        roi_y_stats(&a->frames[0], &c->rois[i], &sa);
-        roi_y_stats(&b->frames[0], &c->rois[i], &sb);
-        ay[i] = sa.mean;
-        by[i] = sb.mean;
-        au[i] = roi_mean_chroma(&a->frames[0], &c->rois[i], 0);
-        av[i] = roi_mean_chroma(&a->frames[0], &c->rois[i], 1);
-        bu[i] = roi_mean_chroma(&b->frames[0], &c->rois[i], 0);
-        bv[i] = roi_mean_chroma(&b->frames[0], &c->rois[i], 1);
-        if (i > 0) {
-            err_a += fabs(ay[i] - ay[0]);
-            err_b += fabs(by[i] - by[0]);
-        }
+        qa_alsc_roi_compute(&a->frames[0], &c->rois[i], &as[i]);
+        qa_alsc_roi_compute(&b->frames[0], &c->rois[i], &bs[i]);
     }
-    err_a /= 4.0;
-    err_b /= 4.0;
-    /* ROI indices: 0 center, 1 TL, 2 TR, 3 BL, 4 BR */
-    QA_CHECK(ctx, ay[0] > 146.0 && ay[0] < 152.0, "%s: A center Y=%.2f expected ~149", c->case_id, ay[0]);
+    qa_alsc_frame_compute(&a->frames[0], &a_clip, &a_max_rgb, &a_max_y);
+    qa_alsc_frame_compute(&b->frames[0], &b_clip, &b_max_rgb, &b_max_y);
+
+    /* Common arm_a baseline (ROI order: 0 center, 1 TL, 2 TR, 3 BL, 4 BR). */
+    QA_CHECK(ctx, as[0].mean_y > 146.0 && as[0].mean_y < 152.0, "%s: A center Y=%.2f expected ~149", c->case_id,
+             as[0].mean_y);
     for (i = 1; i < QA_ALSC_ROIS; ++i) {
-        QA_CHECK(ctx, ay[i] > 80.0 && ay[i] < 110.0 && ay[0] - ay[i] > 30.0,
-                 "%s: A corner %s Y=%.2f expected dark ~94", c->case_id, c->rois[i].name, ay[i]);
+        QA_CHECK(ctx, as[i].mean_y > 80.0 && as[i].mean_y < 110.0 && as[0].mean_y - as[i].mean_y > 30.0,
+                 "%s: A corner %s Y=%.2f expected dark ~94", c->case_id, c->rois[i].name, as[i].mean_y);
+        QA_CHECK(ctx, as[i].mean_luma < as[0].mean_luma - 30.0,
+                 "%s: A corner %s luma=%.2f should be darker than center=%.2f", c->case_id, c->rois[i].name,
+                 as[i].mean_luma, as[0].mean_luma);
     }
-    QA_CHECK(ctx, err_a > 40.0 && err_a < 70.0, "%s: A corner luma error=%.2f expected ~55", c->case_id, err_a);
-    QA_CHECK(ctx, au[1] < 122.0 && av[1] < 123.0, "%s: A TL chroma=%.1f/%.1f expected cast", c->case_id, au[1],
-             av[1]);
-    QA_CHECK(ctx, au[2] > 134.0 && av[2] < 124.0, "%s: A TR chroma=%.1f/%.1f expected cast", c->case_id, au[2],
-             av[2]);
-    QA_CHECK(ctx, au[3] < 122.0 && av[3] > 132.0, "%s: A BL chroma=%.1f/%.1f expected cast", c->case_id, au[3],
-             av[3]);
-    QA_CHECK(ctx, au[4] > 134.0 && av[4] > 132.0, "%s: A BR chroma=%.1f/%.1f expected cast", c->case_id, au[4],
-             av[4]);
+    QA_CHECK(ctx, as[1].mean_u < 122.0 && as[1].mean_v < 123.0, "%s: A TL chroma=%.1f/%.1f expected cast",
+             c->case_id, as[1].mean_u, as[1].mean_v);
+    QA_CHECK(ctx, as[2].mean_u > 134.0 && as[2].mean_v < 124.0, "%s: A TR chroma=%.1f/%.1f expected cast",
+             c->case_id, as[2].mean_u, as[2].mean_v);
+    QA_CHECK(ctx, as[3].mean_u < 122.0 && as[3].mean_v > 132.0, "%s: A BL chroma=%.1f/%.1f expected cast",
+             c->case_id, as[3].mean_u, as[3].mean_v);
+    QA_CHECK(ctx, as[4].mean_u > 134.0 && as[4].mean_v > 132.0, "%s: A BR chroma=%.1f/%.1f expected cast",
+             c->case_id, as[4].mean_u, as[4].mean_v);
+    QA_CHECK(ctx, a_clip == 0.0 && a_max_rgb < 250u && a_max_y < 235u, "%s: A baseline unexpectedly saturated (clip=%.4f maxRGB=%u maxY=%u)",
+             c->case_id, a_clip, a_max_rgb, a_max_y);
+    a_dev = qa_alsc_deviation_pct(as[0].mean_luma, as);
+    a_over = qa_alsc_overcomp_pct(as[0].mean_luma, as);
+    QA_CHECK(ctx, a_dev > 35.0 && a_dev < 48.0,
+             "%s: A worst corner luma deviation=%.3f%% expected ~41.2%%", c->case_id, a_dev);
+    QA_CHECK(ctx, a_over < 0.5, "%s: A should be dark vignette not overcompensation (over=%.2f%%)", c->case_id,
+             a_over);
 
     if (c->variant == QA_VARIANT_NOCHANGE) {
         return;
@@ -880,32 +989,85 @@ static void verify_alsc(qa_ctx *ctx, const qa_case_expect *c, const qa_images *a
         for (i = 0; i < QA_ALSC_ROIS; ++i) {
             qa_y_stats sb;
             roi_y_stats(&b->frames[0], &c->rois[i], &sb);
-            QA_CHECK(ctx, by[i] > 148.0 && by[i] < 152.0 && sb.stddev < 0.5,
-                     "%s: B positive %s Y=%.2f std=%.2f expected flat 150", c->case_id, c->rois[i].name, by[i],
-                     sb.stddev);
-            QA_CHECK(ctx, bu[i] > 126.5 && bu[i] < 129.5 && bv[i] > 126.5 && bv[i] < 129.5,
+            QA_CHECK(ctx, bs[i].mean_y > 148.0 && bs[i].mean_y < 152.0 && sb.stddev < 0.5,
+                     "%s: B positive %s Y=%.2f std=%.2f expected flat 150", c->case_id, c->rois[i].name,
+                     bs[i].mean_y, sb.stddev);
+            QA_CHECK(ctx, bs[i].mean_u > 126.5 && bs[i].mean_u < 129.5 && bs[i].mean_v > 126.5 &&
+                             bs[i].mean_v < 129.5,
                      "%s: B positive %s chroma=%.2f/%.2f expected neutral 128", c->case_id, c->rois[i].name,
-                     bu[i], bv[i]);
+                     bs[i].mean_u, bs[i].mean_v);
         }
-        QA_CHECK(ctx, err_b < 2.0, "%s: B positive corner luma error=%.2f expected ~0", c->case_id, err_b);
-    } else {
-        QA_CHECK(ctx, by[0] > 148.0 && by[0] < 152.0, "%s: B overcorr center Y=%.2f expected ~150", c->case_id,
-                 by[0]);
+        b_dev = qa_alsc_deviation_pct(bs[0].mean_luma, bs);
+        QA_CHECK(ctx, b_dev < 2.0 && b_clip == 0.0, "%s: B positive deviation=%.2f%% clip=%.4f expected ~0/0",
+                 c->case_id, b_dev, b_clip);
+    } else if (c->variant == QA_VARIANT_SIDE_EFFECT) {
+        /* New W9 unsaturated overcorrection: reverse luma deviation, neutral chroma. */
+        QA_CHECK(ctx, b_clip == 0.0 && b_max_rgb < 250u && b_max_y < 235u,
+                 "%s: B overcorr must be unsaturated (frame clip=%.4f maxRGB=%u maxY=%u)", c->case_id, b_clip,
+                 b_max_rgb, b_max_y);
+        QA_CHECK(ctx, bs[0].mean_y > 148.0 && bs[0].mean_y < 160.0,
+                 "%s: B overcorr center Y=%.2f expected ~151", c->case_id, bs[0].mean_y);
         for (i = 1; i < QA_ALSC_ROIS; ++i) {
-            QA_CHECK(ctx, by[i] > 200.0 && by[i] <= 235.0,
-                     "%s: B overcorr corner %s Y=%.2f expected over-bright ~224", c->case_id, c->rois[i].name,
-                     by[i]);
+            QA_CHECK(ctx, bs[i].mean_y > 200.0 && bs[i].mean_y < 235.0,
+                     "%s: B overcorr corner %s Y=%.2f expected over-bright ~213 and <235", c->case_id,
+                     c->rois[i].name, bs[i].mean_y);
+            QA_CHECK(ctx, bs[i].clip_fraction == 0.0 && bs[i].mean_luma < 245.0,
+                     "%s: B overcorr corner %s clip=%.4f meanLuma=%.2f", c->case_id, c->rois[i].name,
+                     bs[i].clip_fraction, bs[i].mean_luma);
+            QA_CHECK(ctx, bs[i].mean_luma > bs[0].mean_luma + 40.0,
+                     "%s: B overcorr corner %s luma=%.2f should exceed center luma=%.2f", c->case_id,
+                     c->rois[i].name, bs[i].mean_luma, bs[0].mean_luma);
         }
-        QA_CHECK(ctx, err_b > err_a + 10.0 && err_b > 65.0,
-                 "%s: B overcorr luma error=%.2f should exceed A error=%.2f", c->case_id, err_b, err_a);
-        QA_CHECK(ctx, bu[1] > 133.0 && bv[1] > 132.0, "%s: B overcorr TL chroma=%.1f/%.1f should reverse A",
-                 c->case_id, bu[1], bv[1]);
-        QA_CHECK(ctx, bu[2] < 123.0 && bv[2] > 132.0, "%s: B overcorr TR chroma=%.1f/%.1f should reverse A",
-                 c->case_id, bu[2], bv[2]);
-        QA_CHECK(ctx, bu[3] > 133.0 && bv[3] < 123.0, "%s: B overcorr BL chroma=%.1f/%.1f should reverse A",
-                 c->case_id, bu[3], bv[3]);
-        QA_CHECK(ctx, bu[4] < 123.0 && bv[4] < 123.0, "%s: B overcorr BR chroma=%.1f/%.1f should reverse A",
-                 c->case_id, bu[4], bv[4]);
+        for (i = 0; i < QA_ALSC_ROIS; ++i) {
+            QA_CHECK(ctx, bs[i].mean_u > 126.5 && bs[i].mean_u < 129.5 && bs[i].mean_v > 126.5 &&
+                             bs[i].mean_v < 129.5,
+                     "%s: B overcorr %s chroma=%.2f/%.2f expected neutral 128", c->case_id, c->rois[i].name,
+                     bs[i].mean_u, bs[i].mean_v);
+        }
+        b_dev = qa_alsc_deviation_pct(bs[0].mean_luma, bs);
+        b_over = qa_alsc_overcomp_pct(bs[0].mean_luma, bs);
+        QA_CHECK(ctx, b_dev > 42.0 && b_dev < 50.0,
+                 "%s: B overcorr worst corner deviation=%.3f%% expected ~46.2%%", c->case_id, b_dev);
+        QA_CHECK(ctx, b_dev > a_dev + 1.0,
+                 "%s: B overcorr deviation=%.3f%% must exceed A=%.3f%% by >1.0pp", c->case_id, b_dev, a_dev);
+        QA_CHECK(ctx, b_over > 3.0 && b_over > a_over + 1.0,
+                 "%s: B overcompensation=%.3f%% must hit cost threshold (>3%% and >A+1pp, A=%.3f%%)",
+                 c->case_id, b_over, a_over);
+    } else {
+        /* Original saturated overcorrection retained as unverified negative guard. */
+        QA_CHECK(ctx, bs[0].mean_y > 147.0 && bs[0].mean_y < 156.0,
+                 "%s: saturated guard B center Y=%.2f expected ~150", c->case_id, bs[0].mean_y);
+        QA_CHECK(ctx, b_clip > 0.05 && b_max_rgb == 255u && b_max_y == 235u,
+                 "%s: saturated guard must be truly saturated (frame clip=%.4f maxRGB=%u maxY=%u)", c->case_id,
+                 b_clip, b_max_rgb, b_max_y);
+        for (i = 1; i < QA_ALSC_ROIS; ++i) {
+            double y235_frac =
+                (double)roi_count_y_value(&b->frames[0], &c->rois[i], 235u) /
+                ((double)c->rois[i].width * (double)c->rois[i].height);
+            QA_CHECK(ctx, bs[i].mean_y > 215.0 && bs[i].mean_y <= 235.0,
+                     "%s: saturated guard corner %s Y=%.2f expected ~224", c->case_id, c->rois[i].name,
+                     bs[i].mean_y);
+            QA_CHECK(ctx, bs[i].max_y == 235u && bs[i].max_rgb == 255u && bs[i].clip_fraction >= 0.05,
+                     "%s: saturated guard corner %s clip=%.4f maxRGB=%u maxY=%u must reach saturation", c->case_id,
+                     c->rois[i].name, bs[i].clip_fraction, bs[i].max_rgb, bs[i].max_y);
+            QA_CHECK(ctx, y235_frac > 0.10, "%s: saturated guard corner %s Y=235 fraction=%.3f expected >0.10",
+                     c->case_id, c->rois[i].name, y235_frac);
+            QA_CHECK(ctx, bs[i].mean_luma > 225.0 && bs[i].mean_luma < 245.0,
+                     "%s: saturated guard corner %s meanLuma=%.2f expected high", c->case_id, c->rois[i].name,
+                     bs[i].mean_luma);
+        }
+        QA_CHECK(ctx, bs[1].mean_u > 133.0 && bs[1].mean_v > 132.0,
+                 "%s: saturated guard TL chroma=%.1f/%.1f expected reverse cast", c->case_id, bs[1].mean_u,
+                 bs[1].mean_v);
+        QA_CHECK(ctx, bs[2].mean_u < 123.0 && bs[2].mean_v > 132.0,
+                 "%s: saturated guard TR chroma=%.1f/%.1f expected reverse cast", c->case_id, bs[2].mean_u,
+                 bs[2].mean_v);
+        QA_CHECK(ctx, bs[3].mean_u > 133.0 && bs[3].mean_v < 123.0,
+                 "%s: saturated guard BL chroma=%.1f/%.1f expected reverse cast", c->case_id, bs[3].mean_u,
+                 bs[3].mean_v);
+        QA_CHECK(ctx, bs[4].mean_u < 123.0 && bs[4].mean_v < 123.0,
+                 "%s: saturated guard BR chroma=%.1f/%.1f expected reverse cast", c->case_id, bs[4].mean_u,
+                 bs[4].mean_v);
     }
 }
 
@@ -1034,6 +1196,24 @@ static void verify_ccm(qa_ctx *ctx, const qa_case_expect *c, const qa_images *a,
     }
 }
 
+static double qa_demosaic_line_gradient(const qa_image *img, const qa_roi_expect *lines)
+{
+    double total = 0.0;
+    size_t transitions = (size_t)(lines->width - 1u) * lines->height;
+    uint32_t x, y;
+    int ch;
+    for (y = lines->y; y < lines->y + lines->height; ++y) {
+        for (x = lines->x; x + 1u < lines->x + lines->width; ++x) {
+            const unsigned char *p0 = qa_img_rgb(img, x, y);
+            const unsigned char *p1 = qa_img_rgb(img, x + 1u, y);
+            for (ch = 0; ch < 3; ++ch) {
+                total += fabs((double)p1[ch] - (double)p0[ch]);
+            }
+        }
+    }
+    return total / ((double)transitions * 3.0);
+}
+
 static void verify_demosaic(qa_ctx *ctx, const qa_case_expect *c, const qa_images *a, const qa_images *b,
                             const qa_images *ref)
 {
@@ -1043,9 +1223,10 @@ static void verify_demosaic(qa_ctx *ctx, const qa_case_expect *c, const qa_image
     size_t ref_mismatch = 0;
     size_t edge_strong_a = 0, edge_strong_b = 0;
     double chroma_a = 0.0, chroma_b = 0.0;
-    double grad_a = 0.0, grad_b = 0.0;
+    double grad_a, grad_b, grad_ref;
     size_t edge_pixels = (size_t)edges->width * edges->height;
-    size_t line_transitions = (size_t)(lines->width - 1u) * lines->height;
+    size_t a_ref_inside_edges = 0, a_ref_outside_edges = 0;
+    size_t b_ref_total = 0, b_ref_inside_lines = 0, b_ref_outside_lines = 0;
 
     QA_CHECK(ctx, a->count == 1 && b->count == 1 && ref != NULL && ref->count == 1,
              "%s: expected single A/B/reference frame", c->case_id);
@@ -1086,6 +1267,33 @@ static void verify_demosaic(qa_ctx *ctx, const qa_case_expect *c, const qa_image
     QA_CHECK(ctx, ref_mismatch == 0, "%s: analytic full_color reference mismatch count=%lu", c->case_id,
              (unsigned long)ref_mismatch);
 
+    /* Full-frame relation to full_color reference (W9 sample purity). */
+    for (y = 0; y < 64u; ++y) {
+        for (x = 0; x < 96u; ++x) {
+            const unsigned char *pa = qa_img_rgb(&a->frames[0], x, y);
+            const unsigned char *pb = qa_img_rgb(&b->frames[0], x, y);
+            const unsigned char *pr = qa_img_rgb(&ref->frames[0], x, y);
+            int diff_a = pa[0] != pr[0] || pa[1] != pr[1] || pa[2] != pr[2];
+            int diff_b = pb[0] != pr[0] || pb[1] != pr[1] || pb[2] != pr[2];
+            int in_edges = x >= edges->x && x < edges->x + edges->width && y >= edges->y &&
+                           y < edges->y + edges->height;
+            int in_lines = x >= lines->x && x < lines->x + lines->width && y >= lines->y &&
+                           y < lines->y + lines->height;
+            if (diff_a) {
+                if (in_edges) ++a_ref_inside_edges;
+                else ++a_ref_outside_edges;
+            }
+            if (diff_b) {
+                ++b_ref_total;
+                if (in_lines) ++b_ref_inside_lines;
+                else ++b_ref_outside_lines;
+            }
+        }
+    }
+    QA_CHECK(ctx, a_ref_inside_edges > 0 && a_ref_outside_edges == 0,
+             "%s: A must differ from full_color only inside edges ROI (inside=%lu outside=%lu)", c->case_id,
+             (unsigned long)a_ref_inside_edges, (unsigned long)a_ref_outside_edges);
+
     /* Edge false-colour metrics. */
     for (y = edges->y; y < edges->y + edges->height; ++y) {
         for (x = edges->x; x < edges->x + edges->width; ++x) {
@@ -1106,29 +1314,17 @@ static void verify_demosaic(qa_ctx *ctx, const qa_case_expect *c, const qa_image
     chroma_a /= (double)edge_pixels;
     chroma_b /= (double)edge_pixels;
 
-    /* Fine-line sharpness proxy: mean absolute horizontal RGB gradient. */
-    for (y = lines->y; y < lines->y + lines->height; ++y) {
-        for (x = lines->x; x + 1u < lines->x + lines->width; ++x) {
-            const unsigned char *pa0 = qa_img_rgb(&a->frames[0], x, y);
-            const unsigned char *pa1 = qa_img_rgb(&a->frames[0], x + 1u, y);
-            const unsigned char *pb0 = qa_img_rgb(&b->frames[0], x, y);
-            const unsigned char *pb1 = qa_img_rgb(&b->frames[0], x + 1u, y);
-            int ch;
-            for (ch = 0; ch < 3; ++ch) {
-                grad_a += fabs((double)pa1[ch] - (double)pa0[ch]);
-                grad_b += fabs((double)pb1[ch] - (double)pb0[ch]);
-            }
-        }
-    }
-    grad_a /= (double)(line_transitions * 3u);
-    grad_b /= (double)(line_transitions * 3u);
+    grad_a = qa_demosaic_line_gradient(&a->frames[0], lines);
+    grad_b = qa_demosaic_line_gradient(&b->frames[0], lines);
+    grad_ref = qa_demosaic_line_gradient(&ref->frames[0], lines);
 
     QA_CHECK(ctx, chroma_a > 3.0 && chroma_a < 10.0, "%s: A edges chroma error=%.3f expected ~5.17", c->case_id,
              chroma_a);
     QA_CHECK(ctx, edge_strong_a >= 100, "%s: A edges strong false-colour pixels=%lu expected >=100", c->case_id,
              (unsigned long)edge_strong_a);
-    QA_CHECK(ctx, grad_a > 75.0 && grad_a < 95.0, "%s: A fine_lines gradient=%.2f expected ~86.67", c->case_id,
-             grad_a);
+    QA_CHECK(ctx, grad_a > 75.0 && grad_a < 95.0 && fabs(grad_a - grad_ref) < 1e-9,
+             "%s: A fine_lines gradient=%.2f expected ~86.67 and equal to ref=%.2f", c->case_id, grad_a,
+             grad_ref);
     if (c->variant == QA_VARIANT_NOCHANGE) {
         return;
     }
@@ -1136,12 +1332,19 @@ static void verify_demosaic(qa_ctx *ctx, const qa_case_expect *c, const qa_image
              "%s: B edges should remove false colour (chroma=%.3f strong=%lu)", c->case_id, chroma_b,
              (unsigned long)edge_strong_b);
     if (c->variant == QA_VARIANT_SIDE_EFFECT) {
-        QA_CHECK(ctx, grad_b < 0.5 * grad_a && grad_b > 3.0,
-                 "%s: B blur fine_lines gradient=%.2f expected ~10 vs A=%.2f", c->case_id, grad_b, grad_a);
+        QA_CHECK(ctx, b_ref_outside_lines == 0 && b_ref_inside_lines > 0,
+                 "%s: blur B must differ from full_color only inside fine_lines ROI (inside=%lu outside=%lu)",
+                 c->case_id, (unsigned long)b_ref_inside_lines, (unsigned long)b_ref_outside_lines);
+        QA_CHECK(ctx, grad_b < 0.3 * grad_ref && grad_b > 3.0,
+                 "%s: B blur fine_lines gradient=%.2f expected ~10 vs ref=%.2f", c->case_id, grad_b, grad_ref);
     } else {
-        QA_CHECK(ctx, grad_b > 0.8 * grad_a && grad_b < 1.2 * grad_a,
-                 "%s: B positive fine_lines gradient=%.2f should stay sharp vs A=%.2f", c->case_id, grad_b,
-                 grad_a);
+        /* Positive W9 sample must be lossless and bit-identical to full_color reference. */
+        QA_CHECK(ctx, b_ref_total == 0,
+                 "%s: positive B must equal full_color reference on every pixel (diff count=%lu)", c->case_id,
+                 (unsigned long)b_ref_total);
+        QA_CHECK(ctx, fabs(grad_b - grad_ref) < 1e-9 && fabs(grad_b - grad_a) < 1e-9,
+                 "%s: positive fine_lines gradient=%.2f must equal ref/A=%.2f/%.2f (lossless)", c->case_id,
+                 grad_b, grad_ref, grad_a);
     }
 }
 

@@ -123,6 +123,12 @@ static const qa_case_expect g_cases[QA_CASE_COUNT] = {
         ISP_EVAL_PIX_NV12, "nv12", QA_NV12_96(g_rois_alsc),
     },
     {
+        "synthetic_alsc_overcorr_saturated", "alsc", ISP_EVAL_MODULE_ALSC, QA_KIND_ALSC,
+        QA_VARIANT_UNVERIFIED_NEGATIVE, "negative_saturation_guard", "unverified",
+        "saturated_roi:corner_*:arm_b", ISP_EVAL_SIDE_EFFECT_UNMEASURED,
+        ISP_EVAL_PIX_NV12, "nv12", QA_NV12_96(g_rois_alsc),
+    },
+    {
         "synthetic_alsc_nochange", "alsc", ISP_EVAL_MODULE_ALSC, QA_KIND_ALSC, QA_VARIANT_NOCHANGE,
         "nochange_counterexample", "no_significant_change", QA_REASON_NOCHANGE, ISP_EVAL_SIDE_EFFECT_CLEAN,
         ISP_EVAL_PIX_NV12, "nv12", QA_NV12_96(g_rois_alsc),
@@ -192,6 +198,8 @@ const char *qa_variant_comment(qa_variant variant)
         return "side_effect_counterexample";
     case QA_VARIANT_NOCHANGE:
         return "nochange_counterexample";
+    case QA_VARIANT_UNVERIFIED_NEGATIVE:
+        return "negative_saturation_guard";
     default:
         return "unknown";
     }
@@ -237,17 +245,45 @@ isp_eval_verdict qa_verdict_from_name(const char *name)
     return ISP_EVAL_VERDICT_UNVERIFIED;
 }
 
+int qa_reason_matches(const char *expected, const char *actual)
+{
+    const char *star;
+    size_t prefix_len;
+    size_t suffix_len;
+    if (expected == NULL || actual == NULL) {
+        return 0;
+    }
+    star = strchr(expected, '*');
+    if (star == NULL) {
+        return strcmp(expected, actual) == 0;
+    }
+    prefix_len = (size_t)(star - expected);
+    if (strncmp(expected, actual, prefix_len) != 0) {
+        return 0;
+    }
+    /* This QA table uses at most one wildcard; allow arbitrary middle text. */
+    {
+        const char *suffix = star + 1;
+        const char *rest = actual + prefix_len;
+        suffix_len = strlen(suffix);
+        if (strlen(rest) < suffix_len) {
+            return 0;
+        }
+        return strcmp(rest + strlen(rest) - suffix_len, suffix) == 0;
+    }
+}
+
 int qa_validate_expected_table(char *err, size_t err_size)
 {
     size_t i, j;
     size_t per_module[6];
-    size_t per_variant[3];
+    size_t per_variant[4];
     size_t primary_total = 0;
     size_t guard_total = 0;
 
-    if (QA_CASE_COUNT != 18u) {
+    if (QA_CASE_COUNT != 19u) {
         if (err != NULL && err_size > 0) {
-            (void)snprintf(err, err_size, "QA_CASE_COUNT must be 18");
+            (void)snprintf(err, err_size, "QA_CASE_COUNT must be 19");
         }
         return -1;
     }
@@ -270,7 +306,7 @@ int qa_validate_expected_table(char *err, size_t err_size)
             return -1;
         }
         ++per_module[(int)c->kind];
-        if (c->variant < QA_VARIANT_POSITIVE || c->variant > QA_VARIANT_NOCHANGE) {
+        if (c->variant < QA_VARIANT_POSITIVE || c->variant > QA_VARIANT_UNVERIFIED_NEGATIVE) {
             if (err) (void)snprintf(err, err_size, "%s has bad variant", c->case_id);
             return -1;
         }
@@ -279,8 +315,15 @@ int qa_validate_expected_table(char *err, size_t err_size)
             if (err) (void)snprintf(err, err_size, "%s variant comment mismatch", c->case_id);
             return -1;
         }
-        if (strcmp(c->expected_verdict_reason, qa_expected_reason_for(c->expected_verdict, c->expected_side_effect)) !=
-            0) {
+        if (strcmp(c->expected_verdict, "unverified") == 0) {
+            if (c->expected_side_effect != ISP_EVAL_SIDE_EFFECT_UNMEASURED ||
+                c->expected_verdict_reason == NULL || c->expected_verdict_reason[0] == '\0' ||
+                strchr(c->expected_verdict_reason, '*') == NULL) {
+                if (err) (void)snprintf(err, err_size, "%s bad unverified expectation", c->case_id);
+                return -1;
+            }
+        } else if (strcmp(c->expected_verdict_reason,
+                          qa_expected_reason_for(c->expected_verdict, c->expected_side_effect)) != 0) {
             if (err) (void)snprintf(err, err_size, "%s expected reason/side-effect mismatch", c->case_id);
             return -1;
         }
@@ -323,15 +366,16 @@ int qa_validate_expected_table(char *err, size_t err_size)
         }
     }
     for (i = 0; i < 6; ++i) {
-        if (per_module[i] != 3u) {
-            if (err) (void)snprintf(err, err_size, "module kind %lu has %lu cases (expected 3)", (unsigned long)i,
-                                    (unsigned long)per_module[i]);
+        size_t expected_per_module = i == (size_t)QA_KIND_ALSC ? 4u : 3u;
+        if (per_module[i] != expected_per_module) {
+            if (err) (void)snprintf(err, err_size, "module kind %lu has %lu cases (expected %lu)", (unsigned long)i,
+                                    (unsigned long)per_module[i], (unsigned long)expected_per_module);
             return -1;
         }
     }
     if (per_variant[QA_VARIANT_POSITIVE] != 6u || per_variant[QA_VARIANT_SIDE_EFFECT] != 6u ||
-        per_variant[QA_VARIANT_NOCHANGE] != 6u) {
-        if (err) (void)snprintf(err, err_size, "variant counts are not 6/6/6");
+        per_variant[QA_VARIANT_NOCHANGE] != 6u || per_variant[QA_VARIANT_UNVERIFIED_NEGATIVE] != 1u) {
+        if (err) (void)snprintf(err, err_size, "variant counts are not 6/6/6/1");
         return -1;
     }
     (void)primary_total;

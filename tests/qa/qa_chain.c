@@ -284,6 +284,8 @@ static void verify_result_model(qa_ctx *ctx, const qa_case_expect *c, const isp_
         exp_target = ISP_EVAL_OUTCOME_IMPROVED;
     } else if (strcmp(c->expected_verdict, "no_significant_change") == 0) {
         exp_target = ISP_EVAL_OUTCOME_NO_SIGNIFICANT_CHANGE;
+    } else if (strcmp(c->expected_verdict, "unverified") == 0) {
+        exp_target = ISP_EVAL_OUTCOME_INCONCLUSIVE;
     } else {
         exp_target = ISP_EVAL_OUTCOME_WORSE;
     }
@@ -293,6 +295,28 @@ static void verify_result_model(qa_ctx *ctx, const qa_case_expect *c, const isp_
              c->case_id, isp_eval_side_effect_name(res->side_effect_status),
              isp_eval_side_effect_name(c->expected_side_effect));
     QA_CHECK(ctx, res->side_effect_note[0] != '\0', "%s: empty side_effect_note", c->case_id);
+    if (c->variant == QA_VARIANT_UNVERIFIED_NEGATIVE) {
+        QA_CHECK(ctx, res->metric_count == 7u, "%s: ALSC unverified result should carry fixed 7 metrics, got %lu",
+                 c->case_id, (unsigned long)res->metric_count);
+        QA_CHECK(ctx, qa_reason_matches(c->expected_verdict_reason, res->verdict_reason),
+                 "%s: unverified reason='%s' does not match expected saturation pattern '%s'", c->case_id,
+                 res->verdict_reason, c->expected_verdict_reason);
+        QA_CHECK(ctx, res->side_effect_status == ISP_EVAL_SIDE_EFFECT_UNMEASURED,
+                 "%s: unverified saturation side_effect=%s expected unmeasured", c->case_id,
+                 isp_eval_side_effect_name(res->side_effect_status));
+        QA_CHECK(ctx, qa_str_contains(res->side_effect_note, "not measured") &&
+                         qa_str_contains(res->side_effect_note, "saturated_roi:"),
+                 "%s: unverified saturation side_effect_note='%s' should explain not measured saturated_roi",
+                 c->case_id, res->side_effect_note);
+        for (i = 0; i < res->metric_count && i < ISP_EVAL_MAX_METRICS; ++i) {
+            const isp_eval_metric_result *mr = &res->metrics[i];
+            QA_CHECK(ctx, !mr->valid, "%s: saturated guard metric %s must be invalid", c->case_id, mr->id);
+            QA_CHECK(ctx, qa_reason_matches(c->expected_verdict_reason, mr->invalid_reason) &&
+                             strcmp(mr->invalid_reason, res->verdict_reason) == 0,
+                     "%s: saturated guard metric %s invalid_reason='%s' expected same saturation reason", c->case_id,
+                     mr->id, mr->invalid_reason);
+        }
+    }
     derive_finalize(res->target_outcome, res->side_effect_status, &derived_verdict, &derived_reason);
     if (derived_verdict == ISP_EVAL_VERDICT_UNVERIFIED) {
         int reason_ok = res->verdict_reason[0] != '\0';
@@ -323,12 +347,12 @@ static void verify_case_result(qa_ctx *ctx, const qa_case_expect *c, const isp_e
     QA_CHECK(ctx, strcmp(isp_eval_verdict_name(res->verdict), c->expected_verdict) == 0,
              "%s: verdict=%s expected=%s (reason='%s' side=%s)", c->case_id, isp_eval_verdict_name(res->verdict),
              c->expected_verdict, res->verdict_reason, isp_eval_side_effect_name(res->side_effect_status));
-    QA_CHECK(ctx, strcmp(res->verdict_reason, c->expected_verdict_reason) == 0,
+    QA_CHECK(ctx, qa_reason_matches(c->expected_verdict_reason, res->verdict_reason),
              "%s: verdict_reason='%s' expected='%s'", c->case_id, res->verdict_reason,
              c->expected_verdict_reason);
     verify_result_model(ctx, c, res);
     if (strcmp(isp_eval_verdict_name(res->verdict), c->expected_verdict) != 0 ||
-        strcmp(res->verdict_reason, c->expected_verdict_reason) != 0 ||
+        !qa_reason_matches(c->expected_verdict_reason, res->verdict_reason) ||
         res->side_effect_status != c->expected_side_effect) {
         size_t i;
         (void)printf("  DIAG %s: target_outcome=%s verdict=%s reason=%s side=%s\n", c->case_id,

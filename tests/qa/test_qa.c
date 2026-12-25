@@ -26,6 +26,7 @@ static int run_table_mode(void)
     const qa_case_expect *cases;
     size_t total = 0, i;
     size_t improved = 0, improved_cost = 0, worse = 0, nochange = 0;
+    size_t unverified = 0;
     size_t e2e_count = 0, neg_count = 0, pos_count = 0, j;
     const qa_e2e_case *e2e;
 
@@ -43,12 +44,13 @@ static int run_table_mode(void)
         else if (strcmp(c->expected_verdict, "improved_with_cost") == 0) ++improved_cost;
         else if (strcmp(c->expected_verdict, "worse") == 0) ++worse;
         else if (strcmp(c->expected_verdict, "no_significant_change") == 0) ++nochange;
+        else if (strcmp(c->expected_verdict, "unverified") == 0) ++unverified;
     }
-    QA_CHECK(&ctx, total == 18u, "expected 18 QA cases, got %lu", (unsigned long)total);
-    QA_CHECK(&ctx, improved == 6u && improved_cost == 5u && worse == 1u && nochange == 6u,
-             "verdict distribution improved=%lu improved_with_cost=%lu worse=%lu nochange=%lu (expected 6/5/1/6)",
+    QA_CHECK(&ctx, total == 19u, "expected 19 QA cases, got %lu", (unsigned long)total);
+    QA_CHECK(&ctx, improved == 6u && improved_cost == 5u && worse == 1u && nochange == 6u && unverified == 1u,
+             "verdict distribution improved=%lu improved_with_cost=%lu worse=%lu nochange=%lu unverified=%lu (expected 6/5/1/6/1)",
              (unsigned long)improved, (unsigned long)improved_cost, (unsigned long)worse,
-             (unsigned long)nochange);
+             (unsigned long)nochange, (unsigned long)unverified);
     e2e = qa_e2e_cases(&e2e_count);
     for (j = 0; j < e2e_count; ++j) {
         QA_CHECK(&ctx, e2e[j].name != NULL && e2e[j].name[0] != '\0', "E2E test %lu has empty name",
@@ -62,10 +64,11 @@ static int run_table_mode(void)
         }
         QA_CHECK(&ctx, qa_e2e_find(e2e[j].name) == &e2e[j], "E2E lookup failed for '%s'", e2e[j].name);
     }
-    QA_CHECK(&ctx, e2e_count == 31u && pos_count == 18u && neg_count == 13u,
-             "E2E inventory total=%lu normal=%lu negative=%lu (expected 31/18/13)", (unsigned long)e2e_count,
+    QA_CHECK(&ctx, e2e_count == 32u && pos_count == 19u && neg_count == 13u,
+             "E2E inventory total=%lu normal=%lu negative=%lu (expected 32/19/13)", (unsigned long)e2e_count,
              (unsigned long)pos_count, (unsigned long)neg_count);
-    (void)printf("qa expected_table: 18 frozen cases (6 improved, 5 improved_with_cost, 1 worse, 6 nochange); "
+    (void)printf("qa expected_table: 19 frozen cases (6 improved, 5 improved_with_cost, 1 worse, 6 nochange, "
+                 "1 unverified); "
                  "%lu E2E tests (%lu normal + %lu negative)\n",
                  (unsigned long)e2e_count, (unsigned long)pos_count, (unsigned long)neg_count);
     return qa_ctx_finish(&ctx);

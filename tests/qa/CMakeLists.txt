@@ -77,6 +77,7 @@ set(QA_E2E_CASES
     synthetic_wdr_nochange
     synthetic_alsc
     synthetic_alsc_overcorr
+    synthetic_alsc_overcorr_saturated
     synthetic_alsc_nochange
     synthetic_ccm
     synthetic_ccm_neutral_cast

@@ -967,10 +967,28 @@ static void verify_full_report(qa_ctx *ctx, const char *test, const isp_eval_man
     verify_summary_keys(ctx, test, &sum, m, crop_offset, 0, "yes");
     QA_CHECK(ctx, strcmp(sum.verdict, expected_verdict) == 0, "%s: verdict='%s' expected='%s'", test,
              sum.verdict, expected_verdict);
-    QA_CHECK(ctx, strcmp(sum.verdict_reason, expected_reason) == 0, "%s: verdict_reason='%s' expected='%s'", test,
-             sum.verdict_reason, expected_reason);
+    QA_CHECK(ctx, qa_reason_matches(expected_reason, sum.verdict_reason),
+             "%s: verdict_reason='%s' expected='%s'", test, sum.verdict_reason, expected_reason);
     QA_CHECK(ctx, strcmp(sum.side_effect, expected_side) == 0, "%s: side_effect='%s' expected='%s'", test,
              sum.side_effect, expected_side);
+    if (strcmp(expected_verdict, "unverified") == 0) {
+        size_t mi;
+        QA_CHECK(ctx, sum.metric_count >= 1u, "%s: unverified report has no metrics", test);
+        QA_CHECK(ctx, qa_str_contains(sum.side_effect_note, "not measured") &&
+                         qa_str_contains(sum.side_effect_note, "saturated_roi:"),
+                 "%s: unverified side_effect_note='%s' should mark not measured saturated_roi", test,
+                 sum.side_effect_note);
+        for (mi = 0; mi < sum.metric_count; ++mi) {
+            QA_CHECK(ctx, !sum.metrics[mi].valid,
+                     "%s: unverified report metric %s must be valid=false", test, sum.metrics[mi].id);
+            QA_CHECK(ctx, strcmp(sum.metrics[mi].a, "n/a") == 0 && strcmp(sum.metrics[mi].b, "n/a") == 0 &&
+                             strcmp(sum.metrics[mi].delta, "n/a") == 0,
+                     "%s: unverified metric %s values must be n/a", test, sum.metrics[mi].id);
+            QA_CHECK(ctx, qa_reason_matches(expected_reason, sum.metrics[mi].reason),
+                     "%s: unverified metric %s reason='%s' expected pattern '%s'", test, sum.metrics[mi].id,
+                     sum.metrics[mi].reason, expected_reason);
+        }
+    }
     verify_verdict_consistency(ctx, test, &sum);
     {
         char csv_path[1400];

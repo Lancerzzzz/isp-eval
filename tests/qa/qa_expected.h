@@ -25,7 +25,8 @@ typedef enum qa_case_kind {
 typedef enum qa_variant {
     QA_VARIANT_POSITIVE = 0,
     QA_VARIANT_SIDE_EFFECT,
-    QA_VARIANT_NOCHANGE
+    QA_VARIANT_NOCHANGE,
+    QA_VARIANT_UNVERIFIED_NEGATIVE
 } qa_variant;
 
 typedef struct qa_ref_expect {
@@ -75,13 +76,15 @@ typedef struct qa_case_expect {
     size_t roi_count;
 } qa_case_expect;
 
-#define QA_CASE_COUNT 18u
+#define QA_CASE_COUNT 19u
 
 const qa_case_expect *qa_cases(size_t *count);
 const qa_case_expect *qa_find_case(const char *case_id);
 const char *qa_variant_comment(qa_variant variant);
 const char *qa_expected_reason_for(const char *verdict, isp_eval_side_effect_status side);
 isp_eval_verdict qa_verdict_from_name(const char *name);
+/* Exact match unless the expected string contains '*' wildcards. */
+int qa_reason_matches(const char *expected, const char *actual);
 int qa_validate_expected_table(char *err, size_t err_size);
 
 /* E2E case names: the 18 normal cases plus the negative cases. */
