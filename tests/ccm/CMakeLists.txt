@@ -1,0 +1,15 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_ccm_color test_ccm_color.c)
+target_include_directories(isp_eval_test_ccm_color PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../src/ccm")
+target_link_libraries(isp_eval_test_ccm_color PRIVATE isp_eval_ccm isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_ccm_color)
+add_test(NAME ccm.color_math COMMAND isp_eval_test_ccm_color)
+
+add_executable(isp_eval_test_ccm_eval test_ccm_eval.c)
+target_include_directories(isp_eval_test_ccm_eval PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../src/ccm")
+target_link_libraries(isp_eval_test_ccm_eval PRIVATE isp_eval_ccm isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_ccm_eval)
+add_test(NAME ccm.evaluation COMMAND isp_eval_test_ccm_eval)

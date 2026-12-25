@@ -14,6 +14,7 @@ static void copy_text(char *dst, size_t cap, const char *src)
         return;
     }
     (void)snprintf(dst, cap, "%s", src);
+    dst[cap - 1] = '\0';
 }
 
 static bool value_is_finite(double v)
@@ -234,10 +235,12 @@ isp_eval_status isp_eval_module_result_finalize(isp_eval_module_result *result, 
         if (!m->valid) {
             if (m->invalid_reason[0] == '\0') {
                 (void)snprintf(message, sizeof(message), "metric '%s' is invalid without invalid_reason", m->id);
+                message[sizeof(message) - 1] = '\0';
                 return isp_eval_error_set(err, ISP_EVAL_ERR_INVALID_ARG, message);
             }
         } else if (!value_is_finite(m->a_value) || !value_is_finite(m->b_value)) {
             (void)snprintf(message, sizeof(message), "metric '%s' has non-finite value", m->id);
+            message[sizeof(message) - 1] = '\0';
             return isp_eval_error_set(err, ISP_EVAL_ERR_INVALID_ARG, message);
         }
         if (m->role == ISP_EVAL_METRIC_ROLE_TARGET) {
@@ -275,6 +278,7 @@ isp_eval_status isp_eval_module_result_finalize(isp_eval_module_result *result, 
         } else {
             (void)snprintf(message, sizeof(message), "target_metric_invalid: %s: %s", first_invalid_id,
                            first_invalid_reason);
+            message[sizeof(message) - 1] = '\0';
             copy_text(result->verdict_reason, sizeof(result->verdict_reason), message);
         }
         return ISP_EVAL_OK;

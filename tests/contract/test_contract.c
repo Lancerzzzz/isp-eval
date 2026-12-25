@@ -291,6 +291,14 @@ static void test_error_helpers(void)
     CHECK_STR_EQ(err.message, "manifest_error");
     isp_eval_error_clear(NULL);
     CHECK(isp_eval_error_set(NULL, ISP_EVAL_ERR_FORMAT, "x") == ISP_EVAL_ERR_FORMAT);
+    {
+        char long_text[400];
+        memset(long_text, 'A', sizeof(long_text) - 1);
+        long_text[sizeof(long_text) - 1] = '\0';
+        CHECK(isp_eval_error_set(&err, ISP_EVAL_ERR_IO, long_text) == ISP_EVAL_ERR_IO);
+        CHECK(strlen(err.message) == sizeof(err.message) - 1);
+        CHECK(err.message[sizeof(err.message) - 1] == '\0');
+    }
 }
 
 static void test_frame_validation(void)
@@ -577,6 +585,15 @@ static void test_verdict_rules(void)
     CHECK(isp_eval_module_result_finalize(&result, &err) == ISP_EVAL_OK);
     CHECK(result.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
     CHECK_STR_EQ(result.verdict_reason, "switch_not_confirmed");
+    {
+        char long_reason[400];
+        memset(long_reason, 'B', sizeof(long_reason) - 1);
+        long_reason[sizeof(long_reason) - 1] = '\0';
+        isp_eval_module_result_init(&result, ISP_EVAL_MODULE_3DNR);
+        isp_eval_module_result_set_unverified(&result, long_reason);
+        CHECK(strlen(result.verdict_reason) == sizeof(result.verdict_reason) - 1);
+        CHECK(result.verdict_reason[sizeof(result.verdict_reason) - 1] == '\0');
+    }
 
     /* no target metrics at all => UNVERIFIED */
     isp_eval_module_result_init(&result, ISP_EVAL_MODULE_3DNR);

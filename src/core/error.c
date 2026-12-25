@@ -13,6 +13,7 @@ static void copy_text(char *dst, size_t cap, const char *src)
         return;
     }
     (void)snprintf(dst, cap, "%s", src);
+    dst[cap - 1] = '\0';
 }
 
 const char *isp_eval_status_name(isp_eval_status status)
