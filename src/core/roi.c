@@ -27,6 +27,7 @@ isp_eval_status isp_eval_roi_validate(const isp_eval_roi *roi, uint32_t frame_wi
         (uint64_t)roi->y + (uint64_t)roi->height > (uint64_t)frame_height) {
         (void)snprintf(message, sizeof(message), "roi '%s' out of bounds (%ux%u frame)", roi->name, frame_width,
                        frame_height);
+        message[sizeof(message) - 1] = '\0';
         return isp_eval_error_set(err, ISP_EVAL_ERR_INVALID_ARG, message);
     }
     return ISP_EVAL_OK;

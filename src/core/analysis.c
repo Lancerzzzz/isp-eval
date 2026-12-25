@@ -12,6 +12,7 @@ static void write_reason(char *reason, size_t reason_size, const char *text)
         return;
     }
     (void)snprintf(reason, reason_size, "%s", text);
+    reason[reason_size - 1] = '\0';
 }
 
 bool isp_eval_ref_available(const isp_eval_eval_input *input, isp_eval_ref_kind kind, char *reason, size_t reason_size)
@@ -33,17 +34,20 @@ bool isp_eval_ref_available(const isp_eval_eval_input *input, isp_eval_ref_kind 
     kind_name = isp_eval_ref_kind_name(kind);
     if (!ref->present) {
         (void)snprintf(message, sizeof(message), "missing_reference:%s", kind_name);
+        message[sizeof(message) - 1] = '\0';
         write_reason(reason, reason_size, message);
         return false;
     }
     if (!ref->valid) {
         (void)snprintf(message, sizeof(message), "invalid_reference:%s:%s", kind_name,
                        ref->invalid_reason[0] != '\0' ? ref->invalid_reason : "unspecified");
+        message[sizeof(message) - 1] = '\0';
         write_reason(reason, reason_size, message);
         return false;
     }
     if (input->refs[kind] == NULL) {
         (void)snprintf(message, sizeof(message), "reference_not_opened:%s", kind_name);
+        message[sizeof(message) - 1] = '\0';
         write_reason(reason, reason_size, message);
         return false;
     }

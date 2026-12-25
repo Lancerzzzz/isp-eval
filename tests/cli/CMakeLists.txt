@@ -1,0 +1,15 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_cli_args test_cli_args.c)
+target_link_libraries(isp_eval_test_cli_args PRIVATE isp_eval_cli_args)
+isp_eval_enable_warnings(isp_eval_test_cli_args)
+add_test(NAME cli.args COMMAND isp_eval_test_cli_args)
+
+if(TARGET isp_eval)
+    add_executable(isp_eval_test_cli_process test_cli_process.c)
+    target_link_libraries(isp_eval_test_cli_process PRIVATE isp_eval_cli_args)
+    isp_eval_enable_warnings(isp_eval_test_cli_process)
+    add_test(NAME cli.process COMMAND isp_eval_test_cli_process $<TARGET_FILE:isp_eval>)
+endif()

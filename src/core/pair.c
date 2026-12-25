@@ -3,8 +3,22 @@
 #include "isp_eval/frame.h"
 #include "isp_eval/roi.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+
+static void format_message(char *buffer, size_t capacity, const char *format, ...)
+{
+    va_list args;
+
+    if (buffer == NULL || capacity == 0) {
+        return;
+    }
+    va_start(args, format);
+    (void)vsnprintf(buffer, capacity, format, args);
+    va_end(args);
+    buffer[capacity - 1] = '\0';
+}
 
 static bool source_info_valid(const isp_eval_source_info *info)
 {
@@ -36,7 +50,7 @@ static isp_eval_status read_next_pair(isp_eval_pair_reader *reader, uint32_t fra
     status_a = isp_eval_source_next(reader->arm_a, &a, &local_err);
     if (status_a == ISP_EVAL_EOF) {
         reader->opened = false;
-        (void)snprintf(message, sizeof(message), "source_eof_before_expected_frame: arm_a frame %lu",
+        format_message(message, sizeof(message), "source_eof_before_expected_frame: arm_a frame %lu",
                        (unsigned long)frame_index);
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
@@ -49,7 +63,7 @@ static isp_eval_status read_next_pair(isp_eval_pair_reader *reader, uint32_t fra
     status_b = isp_eval_source_next(reader->arm_b, &b, &local_err);
     if (status_b == ISP_EVAL_EOF) {
         reader->opened = false;
-        (void)snprintf(message, sizeof(message), "source_eof_before_expected_frame: arm_b frame %lu",
+        format_message(message, sizeof(message), "source_eof_before_expected_frame: arm_b frame %lu",
                        (unsigned long)frame_index);
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
@@ -61,14 +75,14 @@ static isp_eval_status read_next_pair(isp_eval_pair_reader *reader, uint32_t fra
     isp_eval_error_clear(&local_err);
     if (isp_eval_frame_validate(&a, &local_err) != ISP_EVAL_OK) {
         reader->opened = false;
-        (void)snprintf(message, sizeof(message), "invalid_frame_view: arm_a frame %lu: %s",
+        format_message(message, sizeof(message), "invalid_frame_view: arm_a frame %lu: %s",
                        (unsigned long)frame_index, local_err.message);
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
     isp_eval_error_clear(&local_err);
     if (isp_eval_frame_validate(&b, &local_err) != ISP_EVAL_OK) {
         reader->opened = false;
-        (void)snprintf(message, sizeof(message), "invalid_frame_view: arm_b frame %lu: %s",
+        format_message(message, sizeof(message), "invalid_frame_view: arm_b frame %lu: %s",
                        (unsigned long)frame_index, local_err.message);
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
@@ -125,27 +139,27 @@ isp_eval_status isp_eval_pair_reader_open(const isp_eval_eval_input *input, isp_
     }
 
     if (info_a.format != info_b.format) {
-        (void)snprintf(message, sizeof(message), "ab_mismatch: format %s != %s",
+        format_message(message, sizeof(message), "ab_mismatch: format %s != %s",
                        isp_eval_pixel_format_name(info_a.format), isp_eval_pixel_format_name(info_b.format));
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
     if (info_a.width != info_b.width || info_a.height != info_b.height) {
-        (void)snprintf(message, sizeof(message), "ab_mismatch: dimensions a=%ux%u b=%ux%u", info_a.width,
+        format_message(message, sizeof(message), "ab_mismatch: dimensions a=%ux%u b=%ux%u", info_a.width,
                        info_a.height, info_b.width, info_b.height);
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
     if (info_a.frame_count != info_b.frame_count) {
-        (void)snprintf(message, sizeof(message), "ab_mismatch: frame_count a=%lu b=%lu",
+        format_message(message, sizeof(message), "ab_mismatch: frame_count a=%lu b=%lu",
                        (unsigned long)info_a.frame_count, (unsigned long)info_b.frame_count);
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
     if (info_a.range != info_b.range) {
-        (void)snprintf(message, sizeof(message), "ab_mismatch: range %s != %s", isp_eval_range_name(info_a.range),
+        format_message(message, sizeof(message), "ab_mismatch: range %s != %s", isp_eval_range_name(info_a.range),
                        isp_eval_range_name(info_b.range));
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
     if (info_a.matrix != info_b.matrix) {
-        (void)snprintf(message, sizeof(message), "ab_mismatch: matrix %s != %s",
+        format_message(message, sizeof(message), "ab_mismatch: matrix %s != %s",
                        isp_eval_matrix_name(info_a.matrix), isp_eval_matrix_name(info_b.matrix));
         return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
     }
@@ -158,7 +172,7 @@ isp_eval_status isp_eval_pair_reader_open(const isp_eval_eval_input *input, isp_
                                   "sequence_invalid: warmup_frames exceeds start_frame");
     }
     if ((uint64_t)manifest->start_frame + (uint64_t)manifest->frame_count > (uint64_t)info_a.frame_count) {
-        (void)snprintf(message, sizeof(message),
+        format_message(message, sizeof(message),
                        "sequence_out_of_range: start_frame=%lu frame_count=%lu source_frames=%lu",
                        (unsigned long)manifest->start_frame, (unsigned long)manifest->frame_count,
                        (unsigned long)info_a.frame_count);
@@ -174,7 +188,7 @@ isp_eval_status isp_eval_pair_reader_open(const isp_eval_eval_input *input, isp_
     for (i = 0; i < manifest->roi_count; ++i) {
         isp_eval_error_clear(&local_err);
         if (isp_eval_roi_validate(&manifest->rois[i], info_a.width, info_a.height, &local_err) != ISP_EVAL_OK) {
-            (void)snprintf(message, sizeof(message), "invalid_roi: %s", local_err.message);
+            format_message(message, sizeof(message), "invalid_roi: %s", local_err.message);
             return isp_eval_error_set(err, ISP_EVAL_ERR_MISMATCH, message);
         }
         if (manifest->rois[i].role == ISP_EVAL_ROI_PRIMARY) {
