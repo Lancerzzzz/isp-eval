@@ -5,13 +5,15 @@
 PPM P6 RGB8 单帧（色卡、全色参考、单帧），输出指标 A/B 值、明显副作用检查、五类结论、同帧
 OFF/ON 局部并排图/差异图、CSV 和可读摘要。它不实现 ISP，也不直接读取 RAW 或调用设备 SDK。
 
-**当前状态（W1 后续批次）**：contract = 1 / manifest schema = 1 保持冻结；已合入 W3 3DNR
-（提交 `329c243`，目标 `isp_eval_3dnr`）与 W4 HDR/WDR（提交 `4197ef0`，目标 `isp_eval_hdrwdr`）
-并复跑测试通过；W1 纯 C11 CLI（`src/cli/`、`tests/cli/`）已交付：入参解析、调度、错误处理、
-资源清理、退出码、最小测试与 README 用法。W2 文件读取/清单解析、W5 ALSC、W6 CCM、W7 Demosaic、
-W8 报告、W9 合成样本与 W10 QA 尚未合入，因此 CLI 当前是**部分构建（partial build）**：
-`--version`/`--help`/用法错误可用，`run` 在缺依赖时明确报错退出 3、不写假报告；缺项合入后
-CMake 自动启用完整流程。完整契约见 [`docs/contract.md`](docs/contract.md)，公共 API 见 `include/isp_eval/`。
+**当前状态（W1 集成交付）**：contract = 1 / manifest schema = 1 保持冻结。主仓已合入 W3 3DNR
+（`329c243`）、W4 HDR/WDR（`4197ef0`）、W2 文件读取/清单解析（`d674acb`）、W9 合成样本生成器
+（`3c775ce`）、W5 ALSC（`5b12429`）、W7 Demosaic（`fe32429`）、W8 报告（`e248a4e`）、W6 CCM
+（`acf1c47`，经协调者明确给出后合入）以及 W1 纯 C11 CLI（`src/cli/`、`tests/cli/`）。当前为
+**完整构建（full build）**：六个模块目标齐全，`isp_eval` 真实链接 `isp_eval_io` 与
+`isp_eval_report`（无假源）；CTest `30/30` 通过；18 个合成自检用例均用实际 CLI 运行并生成
+summary/CSV/局部图，其中 15 个 verdict 与样本预期一致、3 个存在模块与样本预期差异（见下文
+“已知联调问题”，待原作者确认，W1 未改模块/样本/判定）。W10 独立 QA 尚未合入。
+完整契约见 [`docs/contract.md`](docs/contract.md)，公共 API 见 `include/isp_eval/`。
 
 ## 本机工具链（嗅探结果，未安装、未改全局设置）
 
@@ -67,13 +69,35 @@ $env:PATH = "$(Split-Path $ninja);$gccDir;$env:PATH"
 ### 本次构建/CTest 结果（提交时）
 
 - Configure：GNU 8.1.0，Ninja generator，C11 无扩展，`-Wall -Wextra -Wpedantic` 零告警；CMake 提示
-  `isp_eval CLI: partial build; missing target(s): isp_eval_io;isp_eval_alsc;isp_eval_ccm;isp_eval_demosaic;isp_eval_report`。
-- Build：`isp_eval_core`、`isp_eval_3dnr`、`isp_eval_hdrwdr`、`isp_eval_cli_args` 静态库，`isp_eval.exe`
-  与各测试可执行全部成功。
-- CTest：`6/6` 通过：`contract_core`（227 checks）、`cli.args`（98 checks）、`cli.process`（57 checks）、
-  `3dnr.analysis`（270 checks）、`hdrwdr.hdr`（155 checks）、`hdrwdr.wdr`（133 checks）。
-- 另对完整 CLI 源码（全部 `ISP_EVAL_CLI_HAVE_*` 置 1）做过 `-std=c11 -Wall -Wextra -Wpedantic -Werror`
-  编译检查（仅编译到目标文件，不链接），无告警；真实全链路运行验收待 W2/W5/W6/W7/W8 合入后完成。
+  `isp_eval CLI: all dependency targets available (full build)`。
+- Build：`isp_eval_core`、`isp_eval_io`、`isp_eval_3dnr`、`isp_eval_hdrwdr`、`isp_eval_alsc`、
+  `isp_eval_ccm`、`isp_eval_demosaic`、`isp_eval_report`、`isp_eval_cli_args` 静态库，`isp_eval.exe`、
+  `isp_eval_synth.exe` 与全部测试可执行构建成功。
+- CTest：`30/30` 通过（含 `ccm.color_math`、`ccm.evaluation`），覆盖合同、CLI、io、3dnr、hdrwdr、
+  alsc、ccm、demosaic、report 7 项与 synth 6 项。
+- 链接核对：`isp_eval.exe` 与 `tests/report/isp_eval_test_report.exe` 的链接命令均真实包含
+  `src/io/libisp_eval_io.a`；构建目录无 `fake_file_source` / `isp_eval_report_test_fake_io` 产物，未使用假源。
+- 合成样本端到端（生成到 `build/dev/cli_e2e/samples`，报告在 `build/dev/cli_e2e/reports`）：18 个用例
+  全部生成成功并经 `isp_eval run` 退出 0，生成 18 份 `summary.txt`、18 份 `metrics.csv`、48 个 ROI 的
+  192 个 crop PPM；summary 冻结 18 行与 `synthetic_selfcheck` data_note、CSV 表头与数值/delta/有效性、
+  crop PPM 尺寸与 AB 并排/差值像素一致性均核对通过，全部 summary 无 `crop_error`。CCM 三例实际
+  verdict 为 `improved`/`improved_with_cost`/`no_significant_change`，与预期一致；18 例中 15 例
+  verdict 与样本清单 `# expected_verdict` 一致，3 例不一致如下。
+
+### 已知联调问题（W3/W5/W7 vs W9 样本预期，待原作者确认；W1 未改模块/样本/判定）
+
+实际与预期结论不一致的 3 个用例（其余 15 个用例 verdict 与样本清单 `# expected_verdict` 一致）：
+
+| case_id | 预期 | 实际 | 实际关键信息 |
+|---|---|---|---|
+| `synthetic_3dnr_ghost` | `improved_with_cost` | `improved` | `side_effect=clean`；`guard_ghost_ratio(B)=0.283615 < 0.30`，detail_loss=18.6% < 20%；注意 ghost_ratio 是运动区差异代理而非直接鬼影率 |
+| `synthetic_alsc_overcorr` | `worse` | `unverified` | `verdict_reason=saturated_roi:corner_tl:arm_b`；全部 7 项指标 invalid，副作用 unmeasured |
+| `synthetic_demosaic` | `improved` | `improved_with_cost` | `side_effect=cost`：`cost: guard_zipper_increase guard_edge_error_increase`；guard_zipper A=0→B=0.90555，guard_edge_error A=0→B=0.683654 |
+
+复现：先 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean`，再
+`build\dev\tools\synth\isp_eval_synth.exe --out build\dev\cli_e2e\samples`，然后
+`build\dev\src\cli\isp_eval.exe run --manifest build\dev\cli_e2e\samples\<case_id>\manifest.ini --out build\dev\cli_e2e\reports\<case_id>`。
+样本与报告输出目录：`build\dev\cli_e2e\`（build 忽略目录，不提交）。
 
 ## CLI 用法（`isp_eval`）
 
@@ -92,9 +116,8 @@ isp_eval --help
 - 退出码：`0` 报告已写出（结论可为 improved/no_significant_change/improved_with_cost/worse/unverified）；
   `2` 用法错误；`3` 清单/文件/源打开/报告写入错误（部分构建缺依赖时也退出 3 并说明缺哪项）；
   `4` 求值器硬错误。错误信息写 stderr。
-- 当前部分构建行为：`--version`、`--help`、用法错误正常可用；`run` 检测到 `isp_eval_io` /
-  `isp_eval_report` / 模块目标缺失时直接退出 3 且不创建输出目录、不写报告；待 W2/W5/W6/W7/W8
-  目标到齐后同一命令自动走完整流程（CMake 根据目标存在性切换编译分支）。
+- 当前为 full build：六个模块均可执行并写出报告/局部图。若后续环境缺少某依赖目标，CMake 仍按目标
+  存在性条件构建，缺依赖时 `run` 会退出 3 并说明缺哪项（不写假报告）；当前无此缺项。
 - 示例：
 
 ```powershell
@@ -116,20 +139,20 @@ tests/contract/         核心契约单测（W1）
 tests/cli/              CLI 最小测试（W1）：cli.args 解析单测、cli.process 真实进程退出码/输出
 src/3dnr/, tests/3dnr/, docs/3dnr.md        W3 3DNR 求值器（已合入 329c243）
 src/hdrwdr/, tests/hdrwdr/, docs/hdrwdr.md  W4 HDR/WDR 求值器（已合入 4197ef0）
+src/io/, tests/io/, docs/io.md              W2 清单解析与 NV12/PPM 流式文件源（已合入 d674acb）
+src/alsc/, tests/alsc/, docs/alsc.md        W5 ALSC 求值器（已合入 5b12429）
+src/ccm/, tests/ccm/, docs/ccm.md           W6 CCM 色卡求值器（已合入 acf1c47）
+src/demosaic/, tests/demosaic/, docs/demosaic.md  W7 Demosaic 求值器（已合入 fe32429）
+src/report/, tests/report/, docs/report.md  W8 summary/CSV/局部图报告（已合入 e248a4e）
+tools/synth/, tests/synth/, docs/synth.md, samples/  W9 合成自检样本生成器（已合入 3c775ce）
 scripts/build.ps1       本机一键构建+CTest 脚本（W1）
 docs/contract.md        冻结契约（W1）
 ```
 
 尚未合入的并行独占目录 / 目标（详见 `docs/contract.md` §7–§8）：
 
-- W2：`src/io/**`、`tests/io/**`、`docs/io.md` → `isp_eval_io`（清单解析、NV12/PPM 流式文件源）
-- W5：`src/alsc/**`、`tests/alsc/**`、`docs/alsc.md` → `isp_eval_alsc`
-- W6：`src/ccm/**`、`tests/ccm/**`、`docs/ccm.md` → `isp_eval_ccm`
-- W7：`src/demosaic/**`、`tests/demosaic/**`、`docs/demosaic.md` → `isp_eval_demosaic`
-- W8：`src/report/**`、`tests/report/**`、`docs/report.md` → `isp_eval_report`
-- W9：`tools/synth/**`、`tests/synth/**`、`docs/synth.md`、`samples/**` → `isp_eval_synth`
 - W10：`tests/qa/**`、`docs/qa.md` → 跨模块独立 QA
-- W1（后续）：依赖合入后的 CLI 全链路联调与最终集成（`isp_eval` 仍由 W1 独占维护）
+- W1（后续）：与原作者确认上述 3 个模块/样本结论差异，以及 W10 合入后的最终复验
 
 各路在自己目录放 `CMakeLists.txt` 即会被顶层自动纳入；独立测试用 `add_test` 挂到 CTest 即可，
 无需改顶层 `CMakeLists.txt` 或公共头。
@@ -146,7 +169,8 @@ docs/contract.md        冻结契约（W1）
 
 ## 遗留与后续
 
-- 仍需合入/联调：W2 `src/io`（清单解析、NV12/PPM 文件源）、W5 `src/alsc`、W6 `src/ccm`、W7 `src/demosaic`、W8 `src/report`、W9 `tools/synth`、W10 `tests/qa`。这些合入后 `isp_eval` 会自动从 partial build 切到 full build；真实全链路验收（清单加载、源打开/关闭、A/B 对齐、调度、报告/局部图写出与退出码 0/3/4、异常路径资源清理）在后续任务完成。
-- 当前仍只有公共声明、尚不能链接的符号：`isp_eval_manifest_load_file`、`isp_eval_file_source_open`、`isp_eval_report_write`、`isp_eval_eval_alsc/ccm/demosaic`；`isp_eval_eval_3dnr/hdr/wdr` 已由 W3/W4 提供。
+- 尚未合入：仅 W10 `tests/qa`；六个模块与 CLI 已在 full build 下完成 18 个合成自检用例的实际文件验收。
+- 待原作者确认/修正的联调差异：`synthetic_3dnr_ghost`（W3 阈值/ghost_ratio 代理指标 0.2836 < 0.30 判 clean，预期 improved_with_cost）、`synthetic_alsc_overcorr`（W5 将饱和角 ROI 判 `unverified`，预期 worse）、`synthetic_demosaic`（W7 guard_zipper/guard_edge_error 判 cost，预期 improved）；W1 未修改这些模块、样本或判定阈值。
+- 已实测项：full build 重建、30/30 CTest、report 真实链接 `isp_eval_io` 且无假源、18 个用例的实际 CLI 运行与 summary/CSV/crop 完整性及像素一致性核对（无 crop_error）、15/18 verdict 与预期一致。未测项：W10 独立 QA、真机数据与真实 ISP 效果（合成自检不等同真机验收）。
 - 本机缺 Windows SDK，MSVC 工具链当前不可链接；若后续需要 MSVC 构建，需先具备 Windows SDK（本次未安装）。
 - 真实数据集/素材未下载、未入 Git；合成样本由 W9 生成器运行时产生。
