@@ -14,6 +14,7 @@
 #include "isp_eval/metric.h"
 #include "isp_eval/analysis.h"
 #include "isp_eval/report.h"
+#include "isp_eval/html_report.h"
 #include "isp_eval/trace.h"
 
 #endif /* ISP_EVAL_ISP_EVAL_H */

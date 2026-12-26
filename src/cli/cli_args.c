@@ -84,7 +84,7 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
     }
     if (argc == 1) {
         return usage_error(errbuf, errbuf_size,
-                           "missing command (expected 'run', 'trace', '--version' or '--help')");
+                           "missing command (expected 'run', 'trace', 'report', '--version' or '--help')");
     }
 
     if (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-V") == 0) {
@@ -105,6 +105,8 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
         command = ISP_EVAL_CLI_CMD_RUN;
     } else if (strcmp(argv[1], "trace") == 0) {
         command = ISP_EVAL_CLI_CMD_TRACE;
+    } else if (strcmp(argv[1], "report") == 0) {
+        command = ISP_EVAL_CLI_CMD_REPORT;
     } else {
         return usage_error(errbuf, errbuf_size, "unknown command '%s'", argv[1]);
     }
@@ -114,7 +116,7 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
         const char *inline_value = NULL;
         const char *value = NULL;
 
-        if (match_option(arg, "--manifest", &inline_value)) {
+        if (command != ISP_EVAL_CLI_CMD_REPORT && match_option(arg, "--manifest", &inline_value)) {
             if (seen_manifest) {
                 return usage_error(errbuf, errbuf_size, "option '--manifest' specified more than once");
             }
@@ -154,6 +156,25 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
             continue;
         }
 
+        if (command == ISP_EVAL_CLI_CMD_REPORT && match_option(arg, "--input", &inline_value)) {
+            if (opts->input_dir != NULL) {
+                return usage_error(errbuf, errbuf_size, "option '--input' specified more than once");
+            }
+            if (inline_value != NULL) {
+                value = inline_value;
+            } else {
+                if (i + 1 >= argc) {
+                    return usage_error(errbuf, errbuf_size, "option '--input' requires a value");
+                }
+                value = argv[++i];
+            }
+            if (value[0] == '\0') {
+                return usage_error(errbuf, errbuf_size, "option '--input' requires a non-empty value");
+            }
+            opts->input_dir = value;
+            continue;
+        }
+
         if (command == ISP_EVAL_CLI_CMD_RUN && match_option(arg, "--crop-frame", &inline_value)) {
             uint32_t offset = 0;
 
@@ -185,7 +206,11 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
         return usage_error(errbuf, errbuf_size, "unexpected argument '%s'", arg);
     }
 
-    if (!seen_manifest) {
+    if (command == ISP_EVAL_CLI_CMD_REPORT) {
+        if (opts->input_dir == NULL) {
+            return usage_error(errbuf, errbuf_size, "missing required option '--input'");
+        }
+    } else if (!seen_manifest) {
         return usage_error(errbuf, errbuf_size, "missing required option '--manifest'");
     }
     if (!seen_out) {
@@ -207,22 +232,24 @@ void isp_eval_cli_usage(FILE *stream, const char *prog)
                   "Usage:\n"
                   "  %s run --manifest <path> --out <dir> [--crop-frame <offset>]\n"
                   "  %s trace --manifest <path> --out <dir>\n"
+                  "  %s report --input <dir> --out <html-file>\n"
                   "  %s --version\n"
                   "  %s --help\n"
                   "\n"
                   "Options:\n"
                   "  --manifest <path>      schema-1 manifest (.ini) for run, or trace v1 manifest for trace\n"
-                  "  --out <dir>            output directory (image report/crops or trace summary/metrics)\n"
+                  "  --input <dir>          existing report directory (summary.txt + metrics.csv + crops) for report\n"
+                  "  --out <path>           output directory (run/trace) or new HTML file (report)\n"
                   "  --crop-frame <offset>  0-based frame offset within compared frames (default 0)\n"
                   "  --version              print version and contract version\n"
                   "  --help                 print this help\n"
                   "\n"
                   "Exit codes:\n"
-                  "  0  report written (any verdict)\n"
+                  "  0  report/HTML written (any verdict)\n"
                   "  2  usage error\n"
-                  "  3  manifest/file/source/report error\n"
+                  "  3  manifest/file/source/report/input error or missing dependency\n"
                   "  4  evaluator hard error\n",
-                  name, name, name, name);
+                  name, name, name, name, name);
 }
 
 void isp_eval_cli_evaluator_version(char *out, size_t out_size)

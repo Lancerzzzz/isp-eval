@@ -41,7 +41,7 @@ static void test_versions_and_old_namespace(void)
     const char *fixed_tokens[] = {"rgbir", "ae_stats", "dummy", "day_night"};
     size_t i;
 
-    CHECK_STR_EQ(ISP_EVAL_VERSION_STRING, "0.5.0"); /* current product version */
+    CHECK_STR_EQ(ISP_EVAL_VERSION_STRING, "0.6.0"); /* current product version */
     CHECK(ISP_EVAL_CONTRACT_VERSION == 1);
     CHECK(ISP_EVAL_TRACE_SCHEMA_VERSION == 1u);
     CHECK_STR_EQ(ISP_EVAL_TRACE_TIME_BASIS, "relative_ms");

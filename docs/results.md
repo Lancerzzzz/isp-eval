@@ -1,21 +1,21 @@
-# 结果解读指南：图像 `run` 与日志 `trace`（v0.5.0）
+# 结果解读指南：图像 `run`、日志 `trace` 与离线 HTML `report`（v0.6.0）
 
-本文说明 `isp_eval run`（图像）与 `isp_eval trace`（日志）的报告怎么读、相同/有代价/未验证/变差怎么处理、方向与增量的含义、退出码与“失败无报告”和“未验证有报告”的区别、CSV 与 PPM 局部图怎么用，以及图像 `verdict` 与日志三轴结论不要混用。如何准备输入与复用 manifest 见 [`image-input.md`](image-input.md)（图像）与 [`trace-input.md`](trace-input.md)（日志）；字段契约见 [`contract.md`](contract.md) 与 [`report.md`](report.md) / [`trace_io.md`](trace_io.md)。
+本文说明 `isp_eval run`（图像）、`isp_eval trace`（日志）与 `isp_eval report`（离线 HTML，v0.6.0 新增）的输出怎么读、相同/有代价/未验证/变差怎么处理、方向与增量的含义、退出码与“失败无报告”和“未验证有报告”的区别、CSV 与 PPM 局部图怎么用、HTML 视觉报告如何从旧输出生成与分享前审查，以及图像 `verdict` 与日志三轴结论不要混用。如何准备输入与复用 manifest 见 [`image-input.md`](image-input.md)（图像）与 [`trace-input.md`](trace-input.md)（日志）；字段契约见 [`contract.md`](contract.md)（§14 为 HTML 报告）与 [`report.md`](report.md) / [`trace_io.md`](trace_io.md) / [`html_report.md`](html_report.md)。
 
-> **边界**：两条路径都只做本地文件级评估。图像 `run` 比较外部 ISP/处理链已导出的同源 OFF/ON 输出（NV12/PPM）与独立目标参考，**不读 RAW、不把 RAW 直接跑进厂商 ISP、不驱动设备、不认证 RAW 内部/寄存器/标定或真机画质**；日志 `trace` 只做本地日志/逐帧 CSV 证据评估，不验证设备身份、来源、传感器或真实硬件执行。`provenance` 是声明而非验证；`synthetic_selfcheck` 报告明确不代表真机或硬件验收。
+> **边界**：三条命令都只做本地文件级处理。图像 `run` 比较外部 ISP/处理链已导出的同源 OFF/ON 输出（NV12/PPM）与独立目标参考，**不读 RAW、不把 RAW 直接跑进厂商 ISP、不驱动设备、不认证 RAW 内部/寄存器/标定或真机画质**；日志 `trace` 只做本地日志/逐帧 CSV 证据评估，不验证设备身份、来源、传感器或真实硬件执行；`report` 只把现有报告目录呈现为离线 HTML，不读取原图/清单、不重算分数、不驱动 ISP。`provenance` 是声明而非验证；`synthetic_selfcheck` 报告明确不代表真机或硬件验收。
 
 > **路径说明**：本文命令均按源码树布局给出，`.\build\dev\...` 是执行 `scripts\build.ps1` 后的构建产物路径；仓库不随附预编译 Windows 便携包或厂商 SDK，也不假设存在 GitHub Release 资产。若你自行打包成便携目录，请按包内实际布局替换路径。
 
 ## 1. 先看退出码：报告有没有写出
 
-两条子命令共用退出码；**退出码 0 只表示报告已写出，不表示结论是 improved/通过**。
+三条子命令共用退出码约定；**退出码 0 只表示报告/HTML 已写出，不表示结论是 improved/通过**。
 
 | 退出码 | 含义 | 是否写报告 |
 |---|---|---|
-| `0` | 输入可解析、评估完成并写出 `summary.txt` 与 `metrics.csv`（图像还写 `crops/`，除 `crop_error` 外）；图像结论可以是 `improved`/`no_significant_change`/`improved_with_cost`/`worse`/`unverified` | 是 |
-| `2` | 命令行用法错误（未知命令/参数、缺 `--manifest`/`--out`、重复选项、非法 `--crop-frame` 等） | 否 |
-| `3` | 清单/文件源/参考打开/报告写入/缺少可选模块库等输入侧硬错误 | 否 |
-| `4` | 求值器硬错误（API 误用或内部错误） | 否 |
+| `0` | `run`/`trace` 输入可解析、评估完成并写出 `summary.txt` 与 `metrics.csv`（图像还写 `crops/`，除 `crop_error` 外）；`report` 成功写出新 HTML（含缺图占位情况）；结论可以是 `improved`/`no_significant_change`/`improved_with_cost`/`worse`/`unverified` 或 trace 三轴状态 | 是（run/trace 报告或新 HTML） |
+| `2` | 命令行用法错误（未知命令/参数、缺 `--manifest`/`--input`/`--out`、重复选项、非法 `--crop-frame` 等） | 否 |
+| `3` | 清单/文件源/参考打开/报告写入/`report` 输入解析/嵌图/拒绝覆盖/超限/缺少可选库等输入侧硬错误 | 否 |
+| `4` | 求值器/内部硬错误、内存不足（API 误用或内部错误） | 否 |
 
 - 图像 `run`：清单语法错误、媒体缺失/截断/PPM 头非法、必需参考文件打不开、`--out` 父目录不存在、`--crop-frame >= frame_count`、模块库缺失 → 退出 3、**不写报告**。实际磁盘上的 A/B 规格不一致（`ab_mismatch`）、ROI 越界、缺必需 ROI/参考、`switch_confirmed=no` 等 → 退出 0 并写报告，结论为 `unverified`（原因写在摘要里）。
 - 日志 `trace`：清单字段/枚举/行号错误、CSV 结构/表头/行格式/非法数值、IO 错误、模块库缺失 → 退出 3、不写报告；求值器硬错误 → 退出 4、不写报告；**可解析的语义问题**（如日志字段矛盾、缺时间戳、缺执行字段）→ 退出 0 写报告，`log_format` 为 `invalid` 或 `unverified`，`controlled_ab`/`hardware_evidence` 相应降级。
@@ -238,7 +238,22 @@ ae_control,ae_oscillation_count,AE post-perturbation oscillation count,side_effe
 | 硬件/来源证明 | `provenance` + `data_note` 声明，不验证 | `provenance` + `hardware_evidence` 日志证据分类，不验证真实来源 |
 | 未验证与失败 | 退出 0 写报告：`verdict=unverified`；退出 3/4：无报告 | 退出 0 写报告：`log_format`/`controlled_ab`/`hardware_evidence` 可为 `invalid`/`unverified`；退出 3/4：无报告 |
 
-## 6. 常见错误定位（按现象查）
+## 6. 离线 HTML 视觉报告（`report`，v0.6.0）
+
+```text
+isp_eval report --input <现有 run/trace 报告目录> --out <新HTML文件>
+```
+
+- **输入只需旧报告目录**：读取 `summary.txt`、`metrics.csv` 与 `crops/` 引用；不读取 manifest、原图/原始媒体、参考图或 trace CSV，不需要重新运行 `run`/`trace`，不调用 ISP/SDK，不重算分数/指标或改变判定，旧 v0.5.0 报告目录可直接转换。
+- **输出单文件离线**：一个 UTF-8 HTML 文件，内联 CSS、无 JavaScript、无外链、无网络请求（CSP 仅允许内联样式与 `data:` 图像）；局部图无损转为 PNG data URI 内嵌，移到任意目录离线打开即可，不依赖原报告目录或原图。
+- **第一屏与内容**：显示用例/模块/结果与一句有数据的解释；合成自检带明显“合成自检 · 非真机/非硬件验收”徽章/横幅；按报告真实字段展示主收益与代价、方向/单位/A 值（OFF/前）与 B 值（ON/后）/差量、完整指标表与原始字段；图像按同一 ROI 展示 OFF、ON、并排 AB、绝对差异图与比例说明（diff 0–255 不放大、不代表改善方向；AB 宽 `2×宽+4` 灰条），提供纯 CSS“查看原尺寸”；trace 三轴 `log_format`/`controlled_ab`/`hardware_evidence`、代价与缺失证据分列展示，不生成任何图片；无图不造图。
+- **不改变判据与边界**：无效指标显示 `—` 与原因（不按 0）；`unverified`/`unmeasured` 不写成通过；trace `hardware_evidence` 仍仅为本地日志字段一致性分类，`synthetic_selfcheck` 恒 `unverified`；不跨单位评分、不补造阈值或时间序列；长表在 `<details>` 中可折叠，暗色/小屏/打印样式内置。
+- **缺图、错误与拒绝覆盖**：缺失/截断/损坏/路径非法的局部图显示“该图不可用：原因”占位，CLI 仍按报告既有内容写出 HTML（不造图、不阻断）；`crop_error` 原样呈现；解析/格式/资源超限等错误退出 `3` 且不写 HTML；`--out` 必须是**新文件**且父目录已存在，拒绝覆盖已存在文件/目录（包括输入 `summary.txt`、`metrics.csv`、`crops/*.ppm`），失败时删除半成品；不修改输入。
+- **退出码**：`0` HTML 已写出（结论可为任意既有判定）；`2` 用法错误；`3` 输入/解析/嵌图/写入错误或缺少依赖（不写 HTML）；`4` 内部错误/内存不足（不写 HTML）。错误写 stderr。
+- **分享前自行审查**：HTML 内嵌局部图与报告文本字段（设备/场景/配置/参考来源等），对外分享前请自行审查截图与文本是否适合公开；HTML 不写入本机绝对路径、时间戳或无关原始文件。
+- 详细页面规则、接口、资源上限与负例见 [`html_report.md`](html_report.md) 与 [`qa_html.md`](qa_html.md)。
+
+## 7. 常见错误定位（按现象查）
 
 | stderr / 报告现象（本次实测或契约格式） | 退出码 / 报告 | 定位与处理 |
 |---|---|---|
@@ -258,13 +273,18 @@ ae_control,ae_oscillation_count,AE post-perturbation oscillation count,side_effe
 | `trace` 报错 `manifest ... line N: ...` 或 `trace '<清单>': line N: ...`，含 CSV 表头/列数/类型/非法数值 | 3 / 无报告 | 修 trace 清单/CSV 结构或值；解析阶段错误不创建输出目录 |
 | `trace` 报告 `log_format: invalid` / `unverified`，附 reason 行号 | 0 / 有报告 | 修日志语义：时间戳/顺序、事件引用、配置一致性、参考声明、缺字段等；修正后重跑 |
 | `trace` 报告 `hardware_evidence: unverified`（原因是 `synthetic_selfcheck_hardware_evidence_unverified` 或缺执行字段） | 0 / 有报告 | 合成来源按设计恒为 unverified；`device_record` 也需完整执行字段且仍只是日志声明证据，不是真实设备认证 |
+| `report` 报 `HTML report generation is not available in this build ...` | 3 / 无 HTML | 局部构建缺少解析/嵌图/呈现库；使用完整构建（当前全量构建含全部 HTML 报告目标） |
+| `report` 报 `refusing to overwrite existing output file` / `existing directory` / `cannot create output HTML file (parent directory must exist)` | 3 / 无新 HTML、不覆盖旧文件 | `--out` 必须是新文件且父目录已存在；不要指向输入报告文件或已有文件/目录 |
+| `report` 报 summary/metrics 格式错误、缺失输入目录、路径穿越或超限 | 3 / 无 HTML | 修报告目录（确保 `summary.txt`/`metrics.csv` 完整且来自 v0.5+ `run`/`trace`），不要手工改坏字段 |
+| `report` HTML 中局部图显示“该图不可用：原因” | HTML 已写出（退出 0） | 对应 crop 缺失/损坏/超限或被拒绝；报告其余内容与既有判定仍保留，不要把它当成有图证据 |
 
 排错顺序建议：**退出码 → 是否有报告 → 报告里 `verdict`/日志三轴 → 原因与 `side_effect` → `metrics.csv` → `crops/` 或 trace 参考行列**。不要先打开局部图猜结论，也不要忽略 `verdict_reason`/`side_effect_note`/`log_format_reason`。
 
-## 7. 实测复验摘要（干净临时目录）
+## 8. 实测复验摘要（干净临时目录）
 
-- 干净构建与 CTest：零告警，**242/242 通过、0 skipped**。
+- 干净构建与 CTest：零告警，**273/273 通过、0 skipped**（v0.5.0 既有 242 项 + v0.6 HTML 报告/解析/嵌图/独立 QA 31 项）。
 - 在已忽略临时目录生成 77 个合成图像案例并逐例运行：77/77 退出 0、无 `crop_error`；结论计数与文档冻结预期一致（`improved` 25、`no_significant_change` 25、`improved_with_cost` 24、`worse` 2、`unverified` 1）。其中正例 `synthetic_color_transform`、有代价例 `synthetic_color_transform_sidefx`、无变化例 `synthetic_color_transform_nochange`、饱和守卫 `synthetic_alsc_overcorr_saturated`、变差例 `synthetic_obc_crushed` 的摘录均来自上述实跑输出（仅省略构建提交号）。
 - 负向路径实测：缺 guard / `switch_confirmed=no` / `ref.full_color valid=no` 均退出 0、写出 `unverified` 报告并保留剩余 ROI 局部图；ROI 越界时退出 0、写出混合 `crop` 与 `crop_error`；A/B `matrix` 不一致时退出 0、`unverified` 且全局 `crop_error`；截断媒体、缺清单、父目录不存在、`--crop-frame` 越界均退出 3 且不创建报告；缺 `--out`/未知选项退出 2。
 - `trace` 示例 `docs/trace_example.ini` 实跑退出 0：`log_format=valid`、`controlled_ab=improved`、`side_effect=clean`、`hardware_evidence=unverified`（`synthetic_selfcheck_hardware_evidence_unverified`），3 项指标有效。
+- `report` 实跑：77 图像 + 45 日志全部报告目录生成 HTML 退出 0；77 图像 178 个 ROI 的 712 张 crop 全部内嵌，判定/指标/三轴/硬件 `unverified`/缺失证据保留；删除原样本与原始报告目录后仅凭报告目录副本重渲染 122/122 字节一致；删/坏 crop 时显示占位、`crops/` 缺失时 0 图 + 占位；已有输出文件/输入 `summary.txt`/已有目录/缺父目录等均退出 3 不写半成品。
 - 以上都是仓库合成自检与本地链路复验，不代表真实 ISP、RAW 内部处理、真机画质或设备闭环验收；真实数据结论必须结合 `provenance` 声明、独立参考与场景证据一起解读。

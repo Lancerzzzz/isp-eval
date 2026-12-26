@@ -326,5 +326,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Clean
 
 ## 9. 当前状态与已知限制
 
-- 历史联调：基线合入后完成真实 CLI 三个 3DNR 案例验证（当时 W3 独占路径之外未改文件）；旧联调问题表已在后续集成中同步更新。当前 v0.5.0 全量干净构建零告警、CTest **242/242 通过**，三个 3DNR 案例均按预期输出（`synthetic_3dnr_ghost` 为 `improved_with_cost`/`cost`），报告 8 项指标（含 `guard_lag_residual_coeff`；`guard_ghost_ratio` 为运动区差异代理）、A=0 定义与“非直接鬼影率”说明及无效原因文本已由回归核对；CSV 只输出 `delta=b-a`，不做百分比换算。
+- 历史联调：基线合入后完成真实 CLI 三个 3DNR 案例验证（当时 W3 独占路径之外未改文件）；旧联调问题表已在后续集成中同步更新。当前 v0.6.0 全量干净构建零告警、CTest **273/273 通过**，三个 3DNR 案例均按预期输出（`synthetic_3dnr_ghost` 为 `improved_with_cost`/`cost`），报告 8 项指标（含 `guard_lag_residual_coeff`；`guard_ghost_ratio` 为运动区差异代理）、A=0 定义与“非直接鬼影率”说明及无效原因文本已由回归核对；CSV 只输出 `delta=b-a`，不做百分比换算。
 - 真机数据上仍需复核经验阈值（运动证据、lag 0.15、detail loss、mean shift、freeze）并评估是否接入可选 `ref.motion`（当前契约未要求，本版未接入）；阈值调整须同步文档/测试。

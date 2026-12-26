@@ -11,6 +11,7 @@
 - 仓库短示例（A02/A06/A09/S05/I07）：[trace_example.md](trace_example.md)、[trace_example.ini](trace_example.ini)、[trace_example_frames.csv](trace_example_frames.csv)
 - 45 例合成日志生成器：[synth_trace.md](synth_trace.md)
 - 独立 QA 记录：[qa_trace.md](qa_trace.md)
+- v0.6 离线 HTML 报告与 QA：[html_report.md](html_report.md)、[qa_html.md](qa_html.md)
 - 40 族覆盖与能力边界：[next.md](next.md)
 
 > 边界声明：本工具只做**本地日志/CSV 格式、证据一致性和受控参考评估**。它不实现 ISP、不读 RAW、不驱动或控制设备、不依赖 SDK 或真实硬件，也不包含真实设备数据集、设备支持型号列表或外部下载地址。仓库内置示例全部是 `synthetic_selfcheck` 合成自检；合成/占位记录不得当作真机记录，任何结果都不构成硬件验收或真机画质结论。
@@ -29,8 +30,9 @@
 
 以下基线均来自干净构建与本地合成自检（命令见后续章节，全部写入项目内被忽略的 `build/` 目录），仅用于说明本地格式、解析与规则链路，不替代真实设备日志或硬件验证：
 
-- 干净构建配置/编译/链接成功，CTest **242/242 通过、0 failed、0 skipped**，15 个 trace 族测试全部实际执行。
+- 干净构建配置/编译/链接成功，CTest **273/273 通过、0 failed、0 skipped**，15 个 trace 族测试全部实际执行。
 - `docs/trace_example.ini` 真实 CLI 退出 `0`：`log_format=valid`、`controlled_ab=improved`、`side_effect=clean`、`hardware_evidence=unverified`（合成来源），3 项指标有效。
+- `report` 可从 `trace` 报告目录生成单文件离线 HTML（不读取逐帧 CSV/清单、不重算指标；trace 无局部图，三轴/代价/缺失证据分列展示；分享前自行审查 HTML 内嵌文本），详见 [`results.md`](results.md) §6 与 [`html_report.md`](html_report.md)。
 - `isp_eval_synth_trace --out build\verify-trace-input\generated_trace45` 退出 `0`，生成 **45 个用例目录、90 个文件**；`isp_eval_test_synth_trace --verify ...` 输出 `26157 checks passed`。
 - 本文 A02 设备日志接入模板实际运行退出 `0`：`log_format=valid`、`controlled_ab=improved`、`side_effect=clean`；模板元数据是占位值，见 §2.4 的重要说明。
 - 在临时副本上复验异常：事件显式引用超出容差、观测列空值、B 臂 `effective=no`、把派生指标当输入列、坏 CSV 表头与输出父目录不存在，结果见 §5.3。

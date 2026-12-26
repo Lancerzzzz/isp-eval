@@ -180,7 +180,7 @@ else:
 
 合入公共接口提交前，曾在被忽略的 `build/` 下使用临时公共头副本编译自测（GCC 8.1.0，`-std=c11 -Wall -Wextra -Wpedantic -Werror` 零告警，`despike test: 285 checks passed`）；临时头副本仅用于当时本地验证、未提交，现已不再需要。
 
-合入公共接口后已用**真实公共头与顶层构建**复核：`include/isp_eval/types.h` 提供 `ISP_EVAL_MODULE_DESPIKE = 11`，`include/isp_eval/analysis.h` 提供一致签名的 `isp_eval_eval_despike`，顶层 `CMakeLists.txt` 的 `ISP_EVAL_MODULE_STREAMS` 自动挂载 `src/despike` 与 `tests/despike`；当时执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Clean`，全量 87 个构建步骤零告警，CTest `75/75` 通过（历史记录；当前 v0.5.0 全量干净构建零告警、CTest 242/242 通过，含 `despike.analysis` 与既有模块/QA 回归）。实现和测试未硬编码枚举数值。
+合入公共接口后已用**真实公共头与顶层构建**复核：`include/isp_eval/types.h` 提供 `ISP_EVAL_MODULE_DESPIKE = 11`，`include/isp_eval/analysis.h` 提供一致签名的 `isp_eval_eval_despike`，顶层 `CMakeLists.txt` 的 `ISP_EVAL_MODULE_STREAMS` 自动挂载 `src/despike` 与 `tests/despike`；当时执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Clean`，全量 87 个构建步骤零告警，CTest `75/75` 通过（历史记录；当前 v0.6.0 全量干净构建零告警、CTest 273/273 通过，含 `despike.analysis` 与既有模块/QA 回归）。实现和测试未硬编码枚举数值。
 
 ---
 

@@ -1,10 +1,10 @@
-# 图像输入指南：从内置样本到真实同源 OFF/ON（v0.5.0）
+# 图像输入指南：从内置样本到真实同源 OFF/ON（v0.6.0）
 
 本文面向第一次使用 `isp_eval run` 的用户，说明如何从仓库自带合成样本起步，换成自己的同源 OFF/ON 输出文件，并避开清单、格式、帧序、ROI 与目标参考上的常见障碍。正式字段与边界以 [`contract.md`](contract.md) 和 [`io.md`](io.md) / [`report.md`](report.md) 为准；输出结果如何解读见 [`results.md`](results.md)。
 
 > **边界先行**：`isp_eval run` 只比较**外部 ISP/处理链已经导出的**同源 OFF（A 臂）/ON（B 臂）输出文件（NV12 或 PPM），覆盖 25 个图像模块的输出域文件级现象与目标参考符合度。**当前不把 RAW 直接跑进厂商 ISP**：本工具不读取 RAW/Bayer、不实现 ISP、不调用厂商 ISP SDK/相机设备、也不把 RAW 转成 NV12/PPM。若你手里只有 RAW，需要先在外部采集/ISP 链路导出 OFF/ON 输出文件，再按本文接入。仓库内置样本、生成器输出与报告全部是 `synthetic_selfcheck` 自检，不代表真实 ISP、RAW 内部处理、寄存器/标定、真机画质或设备闭环收益；`provenance = real_device` 只是清单声明，报告会据此打印对应 `data_note`，但工具不验证数据来源。
 
-当前版本 `0.5.0`，图像清单 `schema = 1`，契约版本 `1`。仓库构建、测试与总览见 [`../README.md`](../README.md)。
+当前版本 `0.6.0`，图像清单 `schema = 1`，契约版本 `1`。`run` 生成报告目录后可用 `isp_eval report --input <报告目录> --out <新HTML文件>` 生成单文件离线 HTML（不读取原图/manifest、不重算指标；见 [`results.md`](results.md) §6 与 [`html_report.md`](html_report.md)）。仓库构建、测试与总览见 [`../README.md`](../README.md)。
 
 > **路径说明**：本文命令均按源码树布局给出，`.\build\dev\...` 是执行 `scripts\build.ps1` 后的构建产物路径；仓库不随附预编译 Windows 便携包或厂商 SDK，也不假设存在 GitHub Release 资产。若你自行打包成便携目录，请按包内实际可执行文件与 `docs\` 的相对布局替换路径。
 
@@ -13,7 +13,7 @@
 以下命令都在项目根目录执行；临时目录放在已被 `.gitignore` 忽略的 `tmp/` 下。报告写入器只创建最后一级 `--out` 目录，**其父目录必须已存在**。
 
 ```powershell
-# 1) 干净构建并跑完测试（若已构建可跳过；实测 242/242 通过）
+# 1) 干净构建并跑完测试（若已构建可跳过；当前 273/273 通过）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 
 # 2) 准备干净工作目录
@@ -311,7 +311,7 @@ Pop-Location
 
 ## 6. 实测复验摘要（临时干净目录）
 
-- 在项目根执行 `scripts\build.ps1 -Clean`：零告警，CTest **242/242 通过、0 skipped**。
+- 在项目根执行 `scripts\build.ps1 -Clean`：零告警，CTest **273/273 通过、0 skipped**。
 - 在已忽略的临时目录中生成四套图像生成器的样本（`synth` 19 + `synth_detail` 15 + `synth_optics` 16 + `synth_render` 27 = **77 例**）并逐例运行真实 CLI `run`：77/77 退出码 0、无 `crop_error`；结论分布 `improved` 25、`no_significant_change` 25、`improved_with_cost` 24、`worse` 2、`unverified` 1，与各生成器冻结预期一致。
 - §1 的正例、有代价例、证据不足例全部按上述命令实跑：退出码均为 0；结论分别为 `improved/clean`、`improved_with_cost/cost`、`unverified/unmeasured`（后者 `verdict_reason: saturated_roi:corner_tl:arm_b`）。
 - 代表性演练：复制清单并改路径/来源后从其他 cwd 运行退出 0；缺 `guard`、`switch_confirmed=no`、`ref.full_color valid=no` 均退出 0 并写出 `unverified` 报告；截断媒体、缺清单、父目录不存在、`--crop-frame` 越界均退出 3 且不写报告；缺 `--out`/未知参数退出 2。

@@ -1,5 +1,6 @@
 #include "cli_args.h"
 
+#include "isp_eval/html_report.h"
 #include "isp_eval/isp_eval.h"
 #include "isp_eval/trace.h"
 
@@ -88,6 +89,15 @@
 #endif
 #ifndef ISP_EVAL_CLI_HAVE_TRACE_IO
 #define ISP_EVAL_CLI_HAVE_TRACE_IO 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_HTML_REPORT
+#define ISP_EVAL_CLI_HAVE_HTML_REPORT 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_HTML_PARSE
+#define ISP_EVAL_CLI_HAVE_HTML_PARSE 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_HTML_IMAGE
+#define ISP_EVAL_CLI_HAVE_HTML_IMAGE 0
 #endif
 
 static void print_error(const char *message)
@@ -437,6 +447,55 @@ static int cli_trace(const isp_eval_cli_options *opts)
 #endif
 }
 
+static int cli_report(const isp_eval_cli_options *opts)
+{
+#if !ISP_EVAL_CLI_HAVE_HTML_REPORT
+    (void)opts;
+    print_error("HTML report generation is not available in this build (missing HTML report presentation library); "
+                "no HTML was written");
+    return ISP_EVAL_CLI_EXIT_INPUT;
+#elif !ISP_EVAL_CLI_HAVE_HTML_PARSE || !ISP_EVAL_CLI_HAVE_HTML_IMAGE
+    (void)opts;
+    print_error("HTML report generation is not available in this build (missing HTML report parser/image library); "
+                "no HTML was written");
+    return ISP_EVAL_CLI_EXIT_INPUT;
+#else
+    isp_eval_html_report report;
+    isp_eval_html_images images;
+    isp_eval_error err;
+    isp_eval_status status;
+    char message[ISP_EVAL_REASON_MAX + 128];
+
+    isp_eval_html_report_init(&report);
+    isp_eval_html_images_init(&images);
+    isp_eval_error_clear(&err);
+    status = isp_eval_html_parse_directory(opts->input_dir, &report, &err);
+    if (status == ISP_EVAL_OK) {
+        isp_eval_error_clear(&err);
+        status = isp_eval_html_load_crop_images(opts->input_dir, &report, &images, &err);
+    }
+    if (status == ISP_EVAL_OK) {
+        isp_eval_error_clear(&err);
+        status = isp_eval_html_write_file(&report, &images, opts->output_dir, &err);
+    }
+    if (status != ISP_EVAL_OK) {
+        (void)snprintf(message, sizeof(message), "report '%s': %s", opts->input_dir,
+                       (err.message[0] != '\0') ? err.message : isp_eval_status_name(status));
+        message[sizeof(message) - 1] = '\0';
+        print_error(message);
+    }
+    isp_eval_html_images_free(&images);
+    isp_eval_html_report_free(&report);
+    if (status == ISP_EVAL_OK) {
+        return ISP_EVAL_CLI_EXIT_OK;
+    }
+    if (status == ISP_EVAL_ERR_INTERNAL || status == ISP_EVAL_ERR_NO_MEMORY) {
+        return ISP_EVAL_CLI_EXIT_EVALUATOR;
+    }
+    return ISP_EVAL_CLI_EXIT_INPUT;
+#endif
+}
+
 int main(int argc, char *argv[])
 {
     isp_eval_cli_options opts;
@@ -468,6 +527,8 @@ int main(int argc, char *argv[])
         return cli_run(&opts);
     case ISP_EVAL_CLI_CMD_TRACE:
         return cli_trace(&opts);
+    case ISP_EVAL_CLI_CMD_REPORT:
+        return cli_report(&opts);
     default:
         print_error("internal error: unknown command");
         return ISP_EVAL_CLI_EXIT_USAGE;

@@ -16,6 +16,11 @@ if(TARGET isp_eval)
     add_executable(isp_eval_test_cli_trace_skeleton test_cli_trace_skeleton.c)
     isp_eval_enable_warnings(isp_eval_test_cli_trace_skeleton)
     add_test(NAME cli.trace_skeleton COMMAND isp_eval_test_cli_trace_skeleton $<TARGET_FILE:isp_eval>)
+
+    add_executable(isp_eval_test_cli_report test_cli_report.c)
+    target_link_libraries(isp_eval_test_cli_report PRIVATE isp_eval_cli_args)
+    isp_eval_enable_warnings(isp_eval_test_cli_report)
+    add_test(NAME cli.report COMMAND isp_eval_test_cli_report $<TARGET_FILE:isp_eval>)
 endif()
 
 if(TARGET isp_eval AND TARGET isp_eval_io AND TARGET isp_eval_report)

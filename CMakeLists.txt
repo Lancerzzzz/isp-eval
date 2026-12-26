@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(isp_eval VERSION 0.5.0 LANGUAGES C)
+project(isp_eval VERSION 0.6.0 LANGUAGES C)
 
 #
 # isp-eval - lightweight file-based ISP A/B evaluation suite
@@ -99,6 +99,9 @@ endforeach()
 list(APPEND ISP_EVAL_SUBDIRS
     src/trace_io
     src/report
+    src/html_report
+    src/html_parse
+    src/html_image
     src/cli
     tools/synth
     tools/synth_detail
@@ -118,6 +121,10 @@ endforeach()
 list(APPEND ISP_EVAL_SUBDIRS
     tests/trace_io
     tests/report
+    tests/html_report
+    tests/html_parse
+    tests/html_image
+    tests/html_qa
     tests/synth
     tests/synth_detail
     tests/synth_optics

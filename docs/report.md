@@ -172,7 +172,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 ```
 
 历史交付验证（v0.1 基线）：GNU 8.1.0 + Ninja，C11 无扩展，`-Wall -Wextra -Wpedantic` 零告警；
-当时 CTest `8/8` 通过（`contract_core` + 7 个 `report.*`）。当前 v0.5.0 全量干净构建零告警、CTest 242/242 通过，`report.*` 7 项均实际执行。
+当时 CTest `8/8` 通过（`contract_core` + 7 个 `report.*`）。当前 v0.6.0 全量干净构建零告警、CTest 273/273 通过，`report.*` 7 项均实际执行。
 
 ## 8. 与其他模块的集成约定
 
