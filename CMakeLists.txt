@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(isp_eval VERSION 0.1.0 LANGUAGES C)
+project(isp_eval VERSION 0.2.0 LANGUAGES C)
 
 #
 # isp-eval - lightweight file-based ISP A/B evaluation suite
@@ -34,29 +34,47 @@ function(isp_eval_enable_warnings target)
     endif()
 endfunction()
 
+# Module stream table (single registration point shared with src/cli). Optional
+# next-batch directories absent on this branch are simply skipped, so all
+# already-implemented modules remain usable.
+set(ISP_EVAL_MODULE_STREAMS
+    3dnr
+    hdrwdr
+    alsc
+    ccm
+    demosaic
+    luma_nr
+    chroma_nr
+    sharpness
+    dpc
+    despike
+)
+
 # Frozen stream directory layout. Only directories that already contain a
 # CMakeLists.txt are added, so unfinished streams do not break the build.
 set(ISP_EVAL_SUBDIRS
     src/core
     src/io
-    src/3dnr
-    src/hdrwdr
-    src/alsc
-    src/ccm
-    src/demosaic
+)
+foreach(module_stream IN LISTS ISP_EVAL_MODULE_STREAMS)
+    list(APPEND ISP_EVAL_SUBDIRS "src/${module_stream}")
+endforeach()
+list(APPEND ISP_EVAL_SUBDIRS
     src/report
     src/cli
     tools/synth
+    tools/synth_detail
     tests/contract
     tests/cli
     tests/io
-    tests/3dnr
-    tests/hdrwdr
-    tests/alsc
-    tests/ccm
-    tests/demosaic
+)
+foreach(module_stream IN LISTS ISP_EVAL_MODULE_STREAMS)
+    list(APPEND ISP_EVAL_SUBDIRS "tests/${module_stream}")
+endforeach()
+list(APPEND ISP_EVAL_SUBDIRS
     tests/report
     tests/synth
+    tests/synth_detail
     tests/qa
 )
 

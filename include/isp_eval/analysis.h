@@ -95,5 +95,21 @@ isp_eval_status isp_eval_eval_alsc(const isp_eval_eval_input *input, isp_eval_mo
 isp_eval_status isp_eval_eval_ccm(const isp_eval_eval_input *input, isp_eval_module_result *out, isp_eval_error *err);
 isp_eval_status isp_eval_eval_demosaic(const isp_eval_eval_input *input, isp_eval_module_result *out,
                                        isp_eval_error *err);
+/*
+ * Next-batch frozen evaluator entry points (same signature as the existing
+ * evaluators; each module owns src/<id>, tests/<id>, docs/<id>.md and CMake
+ * target isp_eval_<id>). Missing optional module libraries do not affect
+ * other modules; CLI reports them as unavailable instead of faking success.
+ */
+isp_eval_status isp_eval_eval_luma_nr(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                      isp_eval_error *err);
+isp_eval_status isp_eval_eval_chroma_nr(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                        isp_eval_error *err);
+isp_eval_status isp_eval_eval_sharpness(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                        isp_eval_error *err);
+isp_eval_status isp_eval_eval_dpc(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                  isp_eval_error *err);
+isp_eval_status isp_eval_eval_despike(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                      isp_eval_error *err);
 
 #endif /* ISP_EVAL_ANALYSIS_H */

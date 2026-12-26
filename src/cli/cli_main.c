@@ -25,6 +25,21 @@
 #ifndef ISP_EVAL_CLI_HAVE_DEMOSAIC
 #define ISP_EVAL_CLI_HAVE_DEMOSAIC 0
 #endif
+#ifndef ISP_EVAL_CLI_HAVE_LUMA_NR
+#define ISP_EVAL_CLI_HAVE_LUMA_NR 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_CHROMA_NR
+#define ISP_EVAL_CLI_HAVE_CHROMA_NR 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_SHARPNESS
+#define ISP_EVAL_CLI_HAVE_SHARPNESS 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_DPC
+#define ISP_EVAL_CLI_HAVE_DPC 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_DESPIKE
+#define ISP_EVAL_CLI_HAVE_DESPIKE 0
+#endif
 #ifndef ISP_EVAL_CLI_HAVE_REPORT
 #define ISP_EVAL_CLI_HAVE_REPORT 0
 #endif
@@ -35,6 +50,87 @@ static void print_error(const char *message)
 }
 
 #if ISP_EVAL_CLI_HAVE_IO && ISP_EVAL_CLI_HAVE_REPORT
+/*
+ * Maintainable CLI module table. Adding a module means adding one row here
+ * (plus its public enum/prototype and CMake target); availability is wired
+ * from the optional static-library targets via ISP_EVAL_MODULE_STREAMS
+ * in the top-level CMakeLists.txt. Unavailable modules keep a NULL function
+ * pointer and report an explicit unsupported error instead of faking a pass.
+ */
+#define ISP_EVAL_CLI_CAT2(a, b) a##b
+#define ISP_EVAL_CLI_CAT(a, b) ISP_EVAL_CLI_CAT2(a, b)
+#define ISP_EVAL_CLI_HAVE_VALUE(tag) ISP_EVAL_CLI_CAT(ISP_EVAL_CLI_HAVE_##tag, )
+#define ISP_EVAL_CLI_FN_LOOKUP(fn_tag, have_tag)                                                      \
+    ISP_EVAL_CLI_CAT(ISP_EVAL_CLI_CAT(ISP_EVAL_CLI_FN_##fn_tag, _), ISP_EVAL_CLI_HAVE_VALUE(have_tag))
+
+#define ISP_EVAL_CLI_FN_3DNR_0 NULL
+#define ISP_EVAL_CLI_FN_3DNR_1 isp_eval_eval_3dnr
+#define ISP_EVAL_CLI_FN_HDR_0 NULL
+#define ISP_EVAL_CLI_FN_HDR_1 isp_eval_eval_hdr
+#define ISP_EVAL_CLI_FN_WDR_0 NULL
+#define ISP_EVAL_CLI_FN_WDR_1 isp_eval_eval_wdr
+#define ISP_EVAL_CLI_FN_ALSC_0 NULL
+#define ISP_EVAL_CLI_FN_ALSC_1 isp_eval_eval_alsc
+#define ISP_EVAL_CLI_FN_CCM_0 NULL
+#define ISP_EVAL_CLI_FN_CCM_1 isp_eval_eval_ccm
+#define ISP_EVAL_CLI_FN_DEMOSAIC_0 NULL
+#define ISP_EVAL_CLI_FN_DEMOSAIC_1 isp_eval_eval_demosaic
+#define ISP_EVAL_CLI_FN_LUMA_NR_0 NULL
+#define ISP_EVAL_CLI_FN_LUMA_NR_1 isp_eval_eval_luma_nr
+#define ISP_EVAL_CLI_FN_CHROMA_NR_0 NULL
+#define ISP_EVAL_CLI_FN_CHROMA_NR_1 isp_eval_eval_chroma_nr
+#define ISP_EVAL_CLI_FN_SHARPNESS_0 NULL
+#define ISP_EVAL_CLI_FN_SHARPNESS_1 isp_eval_eval_sharpness
+#define ISP_EVAL_CLI_FN_DPC_0 NULL
+#define ISP_EVAL_CLI_FN_DPC_1 isp_eval_eval_dpc
+#define ISP_EVAL_CLI_FN_DESPIKE_0 NULL
+#define ISP_EVAL_CLI_FN_DESPIKE_1 isp_eval_eval_despike
+
+typedef isp_eval_status (*isp_eval_cli_eval_fn)(const isp_eval_eval_input *, isp_eval_module_result *,
+                                                isp_eval_error *);
+
+typedef struct cli_module_entry {
+    isp_eval_module module;
+    isp_eval_cli_eval_fn evaluate;
+    bool available;
+    const char *library;
+} cli_module_entry;
+
+#define ISP_EVAL_CLI_MODULE_TABLE(X)                                                                  \
+    X(ISP_EVAL_MODULE_3DNR, 3DNR, 3DNR, "isp_eval_3dnr")                                              \
+    X(ISP_EVAL_MODULE_HDR, HDR, HDRWDR, "isp_eval_hdrwdr")                                            \
+    X(ISP_EVAL_MODULE_WDR, WDR, HDRWDR, "isp_eval_hdrwdr")                                            \
+    X(ISP_EVAL_MODULE_ALSC, ALSC, ALSC, "isp_eval_alsc")                                              \
+    X(ISP_EVAL_MODULE_CCM, CCM, CCM, "isp_eval_ccm")                                                  \
+    X(ISP_EVAL_MODULE_DEMOSAIC, DEMOSAIC, DEMOSAIC, "isp_eval_demosaic")                              \
+    X(ISP_EVAL_MODULE_LUMA_NR, LUMA_NR, LUMA_NR, "isp_eval_luma_nr")                                  \
+    X(ISP_EVAL_MODULE_CHROMA_NR, CHROMA_NR, CHROMA_NR, "isp_eval_chroma_nr")                          \
+    X(ISP_EVAL_MODULE_SHARPNESS, SHARPNESS, SHARPNESS, "isp_eval_sharpness")                          \
+    X(ISP_EVAL_MODULE_DPC, DPC, DPC, "isp_eval_dpc")                                                  \
+    X(ISP_EVAL_MODULE_DESPIKE, DESPIKE, DESPIKE, "isp_eval_despike")
+
+#define ISP_EVAL_CLI_MODULE_ENTRY(module_, fn_tag, have_tag, library_)                                \
+    {                                                                                                 \
+        (module_), ISP_EVAL_CLI_FN_LOOKUP(fn_tag, have_tag),                                          \
+            ISP_EVAL_CLI_HAVE_VALUE(have_tag) != 0, (library_)                                        \
+    },
+
+static const cli_module_entry g_cli_modules[] = {
+    ISP_EVAL_CLI_MODULE_TABLE(ISP_EVAL_CLI_MODULE_ENTRY)
+};
+
+static const cli_module_entry *find_cli_module(isp_eval_module module)
+{
+    size_t i;
+
+    for (i = 0; i < sizeof(g_cli_modules) / sizeof(g_cli_modules[0]); ++i) {
+        if (g_cli_modules[i].module == module) {
+            return &g_cli_modules[i];
+        }
+    }
+    return NULL;
+}
+
 static void print_isp_error(const char *what, const char *detail, const isp_eval_error *err, isp_eval_status status)
 {
     const char *message = (err != NULL && err->message[0] != '\0') ? err->message : isp_eval_status_name(status);
@@ -48,83 +144,28 @@ static void print_isp_error(const char *what, const char *detail, const isp_eval
 
 static bool module_available(isp_eval_module module)
 {
-    switch (module) {
-    case ISP_EVAL_MODULE_3DNR:
-        return ISP_EVAL_CLI_HAVE_3DNR != 0;
-    case ISP_EVAL_MODULE_HDR:
-    case ISP_EVAL_MODULE_WDR:
-        return ISP_EVAL_CLI_HAVE_HDRWDR != 0;
-    case ISP_EVAL_MODULE_ALSC:
-        return ISP_EVAL_CLI_HAVE_ALSC != 0;
-    case ISP_EVAL_MODULE_CCM:
-        return ISP_EVAL_CLI_HAVE_CCM != 0;
-    case ISP_EVAL_MODULE_DEMOSAIC:
-        return ISP_EVAL_CLI_HAVE_DEMOSAIC != 0;
-    case ISP_EVAL_MODULE_UNKNOWN:
-    default:
-        return false;
-    }
+    const cli_module_entry *entry = find_cli_module(module);
+
+    return entry != NULL && entry->available && entry->evaluate != NULL;
 }
 
 static int dispatch_module(const isp_eval_eval_input *input, isp_eval_module_result *result, isp_eval_error *err)
 {
     isp_eval_status status = ISP_EVAL_ERR_UNSUPPORTED;
     char message[ISP_EVAL_REASON_MAX];
+    const cli_module_entry *entry;
 
     isp_eval_error_clear(err);
-    switch (input->manifest->module) {
-    case ISP_EVAL_MODULE_3DNR:
-#if ISP_EVAL_CLI_HAVE_3DNR
-        status = isp_eval_eval_3dnr(input, result, err);
-#else
-        (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED,
-                                 "module '3dnr' is not available in this build (missing isp_eval_3dnr)");
-#endif
-        break;
-    case ISP_EVAL_MODULE_HDR:
-#if ISP_EVAL_CLI_HAVE_HDRWDR
-        status = isp_eval_eval_hdr(input, result, err);
-#else
-        (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED,
-                                 "module 'hdr' is not available in this build (missing isp_eval_hdrwdr)");
-#endif
-        break;
-    case ISP_EVAL_MODULE_WDR:
-#if ISP_EVAL_CLI_HAVE_HDRWDR
-        status = isp_eval_eval_wdr(input, result, err);
-#else
-        (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED,
-                                 "module 'wdr' is not available in this build (missing isp_eval_hdrwdr)");
-#endif
-        break;
-    case ISP_EVAL_MODULE_ALSC:
-#if ISP_EVAL_CLI_HAVE_ALSC
-        status = isp_eval_eval_alsc(input, result, err);
-#else
-        (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED,
-                                 "module 'alsc' is not available in this build (missing isp_eval_alsc)");
-#endif
-        break;
-    case ISP_EVAL_MODULE_CCM:
-#if ISP_EVAL_CLI_HAVE_CCM
-        status = isp_eval_eval_ccm(input, result, err);
-#else
-        (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED,
-                                 "module 'ccm' is not available in this build (missing isp_eval_ccm)");
-#endif
-        break;
-    case ISP_EVAL_MODULE_DEMOSAIC:
-#if ISP_EVAL_CLI_HAVE_DEMOSAIC
-        status = isp_eval_eval_demosaic(input, result, err);
-#else
-        (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED,
-                                 "module 'demosaic' is not available in this build (missing isp_eval_demosaic)");
-#endif
-        break;
-    case ISP_EVAL_MODULE_UNKNOWN:
-    default:
+    entry = find_cli_module(input->manifest->module);
+    if (entry == NULL) {
         (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED, "unknown module in manifest");
-        break;
+    } else if (!entry->available || entry->evaluate == NULL) {
+        (void)snprintf(message, sizeof(message), "module '%s' is not available in this build (missing %s)",
+                       isp_eval_module_name(entry->module), entry->library);
+        message[sizeof(message) - 1] = '\0';
+        (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED, message);
+    } else {
+        status = entry->evaluate(input, result, err);
     }
 
     if (status == ISP_EVAL_OK) {

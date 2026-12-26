@@ -92,7 +92,7 @@ UTF-8 文本，行结束 LF 或 CRLF；单行不超过 2048 字节。空行/仅�
 
 | 键 | 必填 | 取值与含义 |
 |---|---|---|
-| `module` | 是 | `3dnr` \| `hdr` \| `wdr` \| `alsc` \| `ccm` \| `demosaic` |
+| `module` | 是 | `3dnr` \| `hdr` \| `wdr` \| `alsc` \| `ccm` \| `demosaic` \| `luma_nr` \| `chroma_nr` \| `sharpness` \| `dpc` \| `despike` |
 | `scene` | 是 | 非空 ≤63，场景名（可读字符串） |
 | `source_id` | 是 | 非空 ≤127，输入来源标识（数据集/样本/生成器及版本） |
 | `source_frames` | 是 | 非空 ≤127，源帧范围/索引引用（可追踪） |
@@ -279,6 +279,11 @@ role = primary
 | ALSC（W5 / `isp_eval_alsc`） | NV12 或 PPM 单帧 | 必须同时有名为 `center`、`corner_tl`、`corner_tr`、`corner_bl`、`corner_br` 的 `primary` ROI | 无 | 从角/中心 ROI 测偏色/噪声；缺 ROI 或无法测 → `UNMEASURED` |
 | CCM（W6 / `isp_eval_ccm`） | NV12 或 PPM 单帧 | 必须有名为 `chart` 的 `primary` ROI（臂帧上的色卡外接框） | 必须有 `valid=yes` 的 `ref.color_chart`（PPM 单帧 + 网格/内缩） | 从中性块/裁切等测灰偏或截断；缺参考直接 `UNVERIFIED` |
 | Demosaic（W7 / `isp_eval_demosaic`） | PPM 单帧 | ≥1 个 `primary`（目标假色区域，如 `edges`） | 必须有 `valid=yes` 的 `ref.full_color`（PPM 单帧） | ≥1 个 `guard`（细线/清晰度区域，如 `fine_lines`）测清晰度损失；缺 `guard` 则副作用 `UNMEASURED` |
+| luma_nr（下一批 / `isp_eval_luma_nr`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；未实现多帧时收到多帧返回 `UNVERIFIED` | ≥1 个 `primary`（亮度平坦/暗部目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（纹理/文字保留区）测细节损失；缺 `guard` 则副作用 `UNMEASURED` |
+| chroma_nr（下一批 / `isp_eval_chroma_nr`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；未实现多帧时收到多帧返回 `UNVERIFIED` | ≥1 个 `primary`（色度平坦/灰墙目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（彩色边缘/细节区）测串色/彩边；缺 `guard` 则副作用 `UNMEASURED` |
+| sharpness（下一批 / `isp_eval_sharpness`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；未实现多帧时收到多帧返回 `UNVERIFIED` | ≥1 个 `primary`（文字/斜边目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（平坦/噪声或易产生白边区域）测白边/噪声放大；缺 `guard` 则副作用 `UNMEASURED` |
+| dpc（下一批 / `isp_eval_dpc`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；未实现多帧时收到多帧返回 `UNVERIFIED` | ≥1 个 `primary`（坏点/坏点簇目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真实小亮点/细线保留区）测误伤；缺 `guard` 则副作用 `UNMEASURED` |
+| despike（下一批 / `isp_eval_despike`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；未实现多帧时收到多帧返回 `UNVERIFIED` | ≥1 个 `primary`（脉冲噪点目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真实小亮点/纹理保留区）测误伤；缺 `guard` 则副作用 `UNMEASURED` |
 
 公共约束：
 
@@ -288,6 +293,7 @@ role = primary
 - 相同输入 A/B（A 与自身对照）必须得到 `no_significant_change`（或目标无变化且无副作用代价），不得判为改善。
 - 阈值/显著性规则由各模块在自己的 `docs/<stream>.md` 中写清（不使用未说明的调参）；不得按结果挑帧；关侧为 0 时只报绝对差，不报百分比（CSV 只输出绝对差 `b-a`）。
 - 首版单帧模块（HDR/WDR/ALSC/CCM/Demosaic）最低支持 `frame_count=1, warmup_frames=0`；若收到多帧且未实现可返回 `UNVERIFIED`（原因说明）。“场景未触发”由模块在原因文本中说明（如 `scene_not_triggered`），结论类别仍只使用五类。
+- 下一批五模块（`luma_nr`/`chroma_nr`/`sharpness`/`dpc`/`despike`）只使用既有 `primary`/`guard` 两类 ROI，不新增清单字段、参考类型或报告字段；最低支持单帧 NV12，缺 `guard` 时副作用为 `UNMEASURED`（不得写 `clean`，目标改善最终由 `finalize` 判 `UNVERIFIED`）。非 NV12、不支持的多帧、缺有效 ROI/开关未确认/A-B 不匹配或无法得到有限有效指标时必须明确 `UNVERIFIED`+原因；不得使用空实现、占位常数、复制帧或硬编码成功。
 
 CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂帧的 `chart` ROI 各自按 `chart_cols × chart_rows` 网格划分，格子边界 `x0 = col*W/cols`、`x1 = (col+1)*W/cols`（`y` 同理）；每格采样框为 `[x0+inset, x1-inset) × [y0+inset, y1-inset)`；块值取采样框内 RGB 均值；参考与输出对应格子比较（ΔE00 等定义由 W6 文档冻结，缺可靠色卡参考时不得宣称绝对色准）。
 
@@ -326,7 +332,7 @@ CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂
 
 头文件（W1 独占，所有路只读 include，不改签名/结构体/枚举）：
 
-- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.1.0"`。
+- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.2.0"`。
 - `types.h`：所有枚举/常量/`isp_eval_roi`/`isp_eval_frame_view`/`isp_eval_source_info`/`isp_eval_source_spec`/`isp_eval_ref_spec`/`isp_eval_manifest`；枚举 token 与 `from_name` 解析函数（W2/报告共用，保证 token 唯一来源）。
 - `error.h`：`isp_eval_status`、`isp_eval_error`、`isp_eval_status_name`、`isp_eval_error_clear/set`。
 - `frame.h`：`isp_eval_frame_validate`、`isp_eval_frame_to_rgb8`、`isp_eval_frame_get_rgb8`。
@@ -340,6 +346,7 @@ CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂
   - `isp_eval_eval_alsc`（W5）
   - `isp_eval_eval_ccm`（W6）
   - `isp_eval_eval_demosaic`（W7）
+  - v0.2 兼容追加（接口已冻结，库由各自目录提供）：`isp_eval_eval_luma_nr`、`isp_eval_eval_chroma_nr`、`isp_eval_eval_sharpness`、`isp_eval_eval_dpc`、`isp_eval_eval_despike`（签名与上面完全相同，分别对应 `ISP_EVAL_MODULE_LUMA_NR` 等枚举值）
 - `report.h`：`isp_eval_report_options`（`output_dir`、`crop_frame_offset`）、`isp_eval_report_write(manifest, result, options, evaluator_version, err)`（W8 实现）。
 
 `pair_reader_open` 统一校验并拒绝：缺 manifest/arm 源、`switch_confirmed=no`、源信息不合法、A/B 格式/宽高/帧数/range/matrix 不一致、`frame_count=0`、`warmup_frames>start_frame`、序列越界、无 ROI、ROI 越界、无 `primary` ROI；错误信息用 `ab_mismatch:`、`sequence_out_of_range:`、`invalid_roi:`、`switch_not_confirmed`、`missing_primary_roi` 等前缀。求值器把这些失败转成 `UNVERIFIED`（把 `err.message` 写入原因），不返回通过。
@@ -430,10 +437,17 @@ module,metric_id,label,role,direction,unit,a_value,b_value,delta,valid,invalid_r
 - 顶层 `CMakeLists.txt` 归 W1 独占。它按固定列表自动 `add_subdirectory` 仅当目录内已有 `CMakeLists.txt`（所以各路可独立落盘并合入构建，无需改顶层）：
 
 ```
-src/core  src/io  src/3dnr  src/hdrwdr  src/alsc  src/ccm  src/demosaic  src/report  src/cli
+src/core  src/io
+src/3dnr  src/hdrwdr  src/alsc  src/ccm  src/demosaic  src/luma_nr  src/chroma_nr  src/sharpness  src/dpc  src/despike
+src/report  src/cli
 tools/synth
-tests/contract  tests/cli  tests/io  tests/3dnr  tests/hdrwdr  tests/alsc  tests/ccm  tests/demosaic  tests/report  tests/synth  tests/qa
+tools/synth_detail
+tests/contract  tests/cli  tests/io
+tests/3dnr  tests/hdrwdr  tests/alsc  tests/ccm  tests/demosaic  tests/luma_nr  tests/chroma_nr  tests/sharpness  tests/dpc  tests/despike
+tests/report  tests/synth  tests/synth_detail  tests/qa
 ```
+
+模块目录列表由顶层单一 `ISP_EVAL_MODULE_STREAMS` 表驱动；`tools/synth_detail` 与 `tests/synth_detail` 是 v0.2 新样本工具的独立可选目录，不改变原 `isp_eval_synth` 的 19 例。仅当目录内已有 `CMakeLists.txt` 才 `add_subdirectory`，所以下一批可选目录尚未落地时不会破坏已有六个模块和公共测试。`src/cli/CMakeLists.txt` 复用同一张表逐个检测 `isp_eval_<id>` 目标，找不到时定义 `ISP_EVAL_CLI_HAVE_<ID>=0` 并走诚实的不可用错误分支（不写报告、不影响其他模块）。
 
 - 编译告警：顶层提供 `isp_eval_enable_warnings(<target>)`（GCC/Clang `-Wall -Wextra -Wpedantic`，MSVC `/W4`）；所有库/可执行目标都应调用，保持零告警。
 - include 路径由 `isp_eval_core` 以 `PUBLIC` 方式暴露 `${PROJECT_SOURCE_DIR}/include`；目标链接 `isp_eval_core` 即可 `#include "isp_eval/isp_eval.h"`。
@@ -450,8 +464,14 @@ tests/contract  tests/cli  tests/io  tests/3dnr  tests/hdrwdr  tests/alsc  tests
 | `isp_eval_alsc` | STATIC | W5 | `isp_eval_eval_alsc` |
 | `isp_eval_ccm` | STATIC | W6 | `isp_eval_eval_ccm` |
 | `isp_eval_demosaic` | STATIC | W7 | `isp_eval_eval_demosaic` |
+| `isp_eval_luma_nr` | STATIC（v0.2） | v0.2 `luma_nr` | `isp_eval_eval_luma_nr`；目录缺失时 CLI 诚实报不可用，不影响其他模块 |
+| `isp_eval_chroma_nr` | STATIC（v0.2） | v0.2 `chroma_nr` | `isp_eval_eval_chroma_nr` |
+| `isp_eval_sharpness` | STATIC（v0.2） | v0.2 `sharpness` | `isp_eval_eval_sharpness` |
+| `isp_eval_dpc` | STATIC（v0.2） | v0.2 `dpc` | `isp_eval_eval_dpc` |
+| `isp_eval_despike` | STATIC（v0.2） | v0.2 `despike` | `isp_eval_eval_despike` |
 | `isp_eval_report` | STATIC | W8 | `isp_eval_report_write`；需要 `isp_eval_core` + `isp_eval_io`（W8 CMake 可在 `TARGET isp_eval_io` 存在时 `target_link_libraries(... PUBLIC isp_eval_io)`，最终 CLI 会链接全套） |
 | `isp_eval_synth` | EXECUTABLE | W9 | 合成演示样本生成器（见 §8） |
+| `isp_eval_synth_detail` | EXECUTABLE（v0.2，可选发现） | v0.2 新样本工具 | `tools/synth_detail/`、`tests/synth_detail/`；独立 15 例新样本工具，目标缺失时自动跳过，原 `isp_eval_synth` 19 例冻结不变 |
 | `isp_eval` | EXECUTABLE | W1（后续） | CLI（见 §8） |
 | 各测试可执行 | EXECUTABLE | 各自路 | 命名建议 `isp_eval_test_<stream>_<topic>`；CTest 名加前缀 `contract.`/`io.`/`3dnr.`/`hdrwdr.`/`alsc.`/`ccm.`/`demosaic.`/`report.`/`synth.`/`qa.` |
 
@@ -467,7 +487,7 @@ tests/contract  tests/cli  tests/io  tests/3dnr  tests/hdrwdr  tests/alsc  tests
 
 | 负责人 | 独占路径（可写） | 只读契约/依赖 |
 |---|---|---|
-| W1 | `include/isp_eval/**`、`src/core/**`、`tests/contract/**`、`src/cli/**`、`tests/cli/**`、`scripts/**`、`CMakeLists.txt`、`docs/contract.md`、`README.md`、`.gitignore`、`.gitattributes` | — |
+| W1 | `include/isp_eval/**`、`src/core/**`、`tests/contract/**`、`src/cli/**`、`tests/cli/**`、`scripts/**`、`CMakeLists.txt`、`docs/contract.md`、`docs/next.md`、`README.md`、`.gitignore`、`.gitattributes` | — |
 | W2 | `src/io/**`、`tests/io/**`、`docs/io.md` | 全部公共头（重点 `manifest.h`/`source.h`/`types.h`/`error.h`/`frame.h`）、`docs/contract.md` §1–§3、§7 |
 | W3 | `src/3dnr/**`、`tests/3dnr/**`、`docs/3dnr.md` | 公共头（重点 `analysis.h`/`metric.h`/`frame.h`/`roi.h`/`source.h`）、`docs/contract.md` §1–§5 |
 | W4 | `src/hdrwdr/**`、`tests/hdrwdr/**`、`docs/hdrwdr.md` | 同上（HDR/WDR 表项） |
@@ -477,6 +497,13 @@ tests/contract  tests/cli  tests/io  tests/3dnr  tests/hdrwdr  tests/alsc  tests
 | W8 | `src/report/**`、`tests/report/**`、`docs/report.md` | `report.h`、`metric.h`、`types.h`、`frame.h`、`manifest.h`、`source.h`、`docs/contract.md` §6 |
 | W9 | `tools/synth/**`、`tests/synth/**`、`docs/synth.md`、`samples/**`（仅小型样本/清单；大文件不入库） | 公共头、`docs/contract.md` §1–§3、§8 |
 | W10 | `tests/qa/**`、`docs/qa.md` | 全部公共头、`docs/contract.md` 全文、各模块文档 |
+| v0.2 `luma_nr` | `src/luma_nr/**`、`tests/luma_nr/**`、`docs/luma_nr.md` | 公共头（重点 `analysis.h`/`types.h`）、`docs/contract.md` §3、§10、`docs/next.md` |
+| v0.2 `chroma_nr` | `src/chroma_nr/**`、`tests/chroma_nr/**`、`docs/chroma_nr.md` | 同上（`chroma_nr` 表项） |
+| v0.2 `sharpness` | `src/sharpness/**`、`tests/sharpness/**`、`docs/sharpness.md` | 同上（`sharpness` 表项） |
+| v0.2 `dpc` | `src/dpc/**`、`tests/dpc/**`、`docs/dpc.md` | 同上（`dpc` 表项） |
+| v0.2 `despike` | `src/despike/**`、`tests/despike/**`、`docs/despike.md` | 同上（`despike` 表项） |
+| v0.2 新样本工具 | `tools/synth_detail/**`、`tests/synth_detail/**`、`docs/synth_detail.md` | 原 `tools/synth/**`、`tests/synth/**` 与 19 例冻结历史不变；目标 `isp_eval_synth_detail` 可选发现 |
+| v0.2 QA detail | `tests/qa_detail/**`、`docs/qa_detail.md` | 通过 `tests/qa/CMakeLists.txt` 可选接入；15 正常例 + 25 负例运行，不改已有 QA 断言 |
 
 禁止：改公共头/顶层 CMake/docs/contract.md/README；改他人独占目录；向项目外写入；联网/下载/安装；创建远端/push。公共头已冻结，遇到确实缺接口，报告 W1 而不是各自扩展。
 
@@ -491,9 +518,9 @@ isp_eval run --manifest <path> --out <dir> [--crop-frame <offset>]
 isp_eval --version
 ```
 
-- `run`：`isp_eval_manifest_load_file` → 用 `isp_eval_file_source_open` 打开 `arm_a`、`arm_b` 及每个 `present && valid` 的参考（放入 `input.refs[kind]`；`valid=no` 或缺失保持 NULL）→ 按 `manifest.module` 调对应求值器 → 调 `isp_eval_report_write`（`crop_frame_offset` 默认 0；`evaluator_version` 由构建注入版本/git 号）→ 关闭全部源。
+- `run`：`isp_eval_manifest_load_file` → 检查模块可用性（CLI 模块表；可选模块库目标不存在时打印明确 unsupported 错误并退出 3，不写报告，其他已实现模块不受影响）→ 用 `isp_eval_file_source_open` 打开 `arm_a`、`arm_b` 及每个 `present && valid` 的参考（放入 `input.refs[kind]`；`valid=no` 或缺失保持 NULL）→ 按 `manifest.module` 从同一模块表调对应求值器 → 调 `isp_eval_report_write`（`crop_frame_offset` 默认 0；`evaluator_version` 由构建注入版本/git 号）→ 关闭全部源。
 - 退出码：`0` 报告已写出（无论结论是 improved/no_significant_change/improved_with_cost/worse/unverified）；`2` 用法错误；`3` 清单/文件/源打开/报告写入错误；`4` 求值器返回硬错误。错误信息写 stderr。
-- 本批 W1 **只交付核心与契约**，CLI 目标在后续批次实现；`isp_eval` 可执行存在前测试不得假定它存在。
+- CLI 目标已实现于 `src/cli/`；后续新增模块只要提供 `isp_eval_<id>` 可选目标即由模块表自动接入，不改变 CLI 参数与退出码。
 
 ### 8.2 合成自检样本 `isp_eval_synth`（W9，`tools/synth/`）
 
@@ -504,6 +531,8 @@ isp_eval_synth --out <dir>
 - 写入 `<out>/<case_id>/manifest.ini` 与相对路径媒体文件；退出码 `0` 成功、非 0 用法/IO 失败。只写 `--out` 下；不联网、不使用外部素材、输出确定性可复现（固定生成参数/种子，无时间戳）。
 - 至少生成 6 个案例目录：`synthetic_3dnr`、`synthetic_hdr`、`synthetic_wdr`、`synthetic_alsc`、`synthetic_ccm`、`synthetic_demosaic`；全部满足 schema 1、`provenance = synthetic_selfcheck`、`switch_confirmed = yes`、§3 的必需 ROI/参考/格式/帧数约定；媒体为小尺寸（总计建议 ≤4 MB），由生成器运行时产生（默认输出目录不入 Git；如需随仓库提交小型示例，总大小保持很小）。
 - 合成结果只能用于工具自检，报告必须保留 `provenance=synthetic_selfcheck` 与 `data_note`，不得表述为真机 ISP 效果。
+- v0.2 新样本另由独立工具实现在 `tools/synth_detail/`、`tests/synth_detail/`，目标 `isp_eval_synth_detail`；原 `tools/synth/`、`isp_eval_synth` 及 19 例保持不变，顶层已按可选目录发现。
+- 原 `isp_eval_synth` 的 19 例自 v0.2.0 起仅保留历史回归/兼容性意义，不再作为当前版本主要示例入口；全部样本为合成自检，不代表真实 ISP 或真机画质。
 - W9 在 `docs/synth.md` 说明每个案例的尺寸、ROI、参考、预期差异方向与已知限制；W10 用其做端到端 QA。
 
 ---
@@ -514,3 +543,30 @@ isp_eval_synth --out <dir>
 - 建议集成顺序：W2（io/清单）→ W3–W7（模块，可并行）、W8（报告，可先按契约+TBD 测试）→ W9（合成样本）→ W1 CLI 集成 → W10 独立 QA 验收。W3–W7 可先用内存源独立开发，不必等 W2；W8 可用手工构造 manifest 结构 + W2 文件源测试。
 - 验收红线：不得写占位成功结果；A 与自身对照不得改善；缺必需信息/开关未确认/A-B 不对齐/副作用未测不得输出 improved；合成与真机必须可区分；报告必须包含同帧 OFF/ON 局部并排、差异图、CSV、可读摘要；所有构建/测试写入留在项目内。
 - 契约变更：由 W1 统一改公共头/清单/文档并升 `ISP_EVAL_CONTRACT_VERSION`，再通知各路同步。
+
+---
+
+## 10. v0.2 兼容扩展接口（`luma_nr` / `chroma_nr` / `sharpness` / `dpc` / `despike`）
+
+本批为**兼容追加**：`ISP_EVAL_CONTRACT_VERSION` 与清单 schema 均保持 `1`，产品版本号由 `0.1.0` 升为 `0.2.0`（仅版本号变更，契约版本不变），既有六个模块标识、清单字段、结果模型、`finalize` 规则与报告输出全部不变。
+
+| 模块标识 | 枚举 | 求值函数 | 目标库 | 独占路径 | 最低输入/ROI/参考 |
+|---|---|---|---|---|---|
+| `luma_nr` | `ISP_EVAL_MODULE_LUMA_NR` (7) | `isp_eval_eval_luma_nr` | `isp_eval_luma_nr` | `src/luma_nr/**`、`tests/luma_nr/**`、`docs/luma_nr.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+| `chroma_nr` | `ISP_EVAL_MODULE_CHROMA_NR` (8) | `isp_eval_eval_chroma_nr` | `isp_eval_chroma_nr` | `src/chroma_nr/**`、`tests/chroma_nr/**`、`docs/chroma_nr.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+| `sharpness` | `ISP_EVAL_MODULE_SHARPNESS` (9) | `isp_eval_eval_sharpness` | `isp_eval_sharpness` | `src/sharpness/**`、`tests/sharpness/**`、`docs/sharpness.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+| `dpc` | `ISP_EVAL_MODULE_DPC` (10) | `isp_eval_eval_dpc` | `isp_eval_dpc` | `src/dpc/**`、`tests/dpc/**`、`docs/dpc.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+| `despike` | `ISP_EVAL_MODULE_DESPIKE` (11) | `isp_eval_eval_despike` | `isp_eval_despike` | `src/despike/**`、`tests/despike/**`、`docs/despike.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+
+函数签名统一冻结为：
+
+```c
+isp_eval_status isp_eval_eval_<id>(const isp_eval_eval_input *input,
+                                   isp_eval_module_result *out,
+                                   isp_eval_error *err);
+```
+
+- 不新增清单键、参考 kind、ROI role、报告字段或 schema 版本；第一批只使用既有 `primary`/`guard`。各模块主指标、副作用指标、单位/方向、经验阈值与限制由各自 `docs/<id>.md` 冻结，公共层不替模块定义阈值。
+- 单帧 NV12 是必需的最低输入；未实现多帧时收到多帧必须返回 `UNVERIFIED`（原因说明），非 NV12 返回 `UNVERIFIED`；缺 `guard` 时副作用 `UNMEASURED`（目标改善最终 `UNVERIFIED`/`side_effect_not_measured`），缺 `primary`/ROI 越界/开关未确认/A-B 不匹配按既有 pair reader 规则转 `UNVERIFIED`。不得空实现、占位常数、复制帧、强行成功或以控制 API 冒充画质提升。
+- 分析器只依赖 `isp_eval_core`，CMake 目标名固定 `isp_eval_<id>`；其目录内 `CMakeLists.txt` 调用 `isp_eval_enable_warnings` 并保持零告警。顶层与 CLI 通过 `ISP_EVAL_MODULE_STREAMS` 自动登记；可选目录缺失时其他模块可用，CLI 对缺失库诚实报错。
+- v0.2 已合入独立新样本生成器 `isp_eval_synth_detail`（`tools/synth_detail/`、`tests/synth_detail/`）与独立 QA detail 验收（`tests/qa_detail/`、`docs/qa_detail.md`）；原 `isp_eval_synth` 19 例冻结并仅保留历史回归/兼容性意义，后续拆分方案与 40 族路线图见 `docs/next.md`。

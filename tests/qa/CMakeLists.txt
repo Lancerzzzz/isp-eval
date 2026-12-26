@@ -134,3 +134,8 @@ else()
     endforeach()
     message(STATUS "QA unrun E2E tests: ${QA_UNRUN_LIST}")
 endif()
+
+# Optional v0.2 independent QA detail suite directory (auto-enabled when present).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../qa_detail/CMakeLists.txt")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../qa_detail" "${CMAKE_CURRENT_BINARY_DIR}/qa_detail")
+endif()

@@ -7,7 +7,7 @@
 
 /* Contract version of the public headers and manifest schema (schema = 1). */
 #define ISP_EVAL_CONTRACT_VERSION 1
-#define ISP_EVAL_VERSION_STRING "0.1.0"
+#define ISP_EVAL_VERSION_STRING "0.2.0"
 
 /* Fixed buffer sizes (including the terminating NUL). */
 #define ISP_EVAL_NAME_MAX 64
@@ -29,7 +29,13 @@ typedef enum isp_eval_module {
     ISP_EVAL_MODULE_WDR = 3,
     ISP_EVAL_MODULE_ALSC = 4,
     ISP_EVAL_MODULE_CCM = 5,
-    ISP_EVAL_MODULE_DEMOSAIC = 6
+    ISP_EVAL_MODULE_DEMOSAIC = 6,
+    /* Next-batch additive module ids (schema 1 unchanged). */
+    ISP_EVAL_MODULE_LUMA_NR = 7,
+    ISP_EVAL_MODULE_CHROMA_NR = 8,
+    ISP_EVAL_MODULE_SHARPNESS = 9,
+    ISP_EVAL_MODULE_DPC = 10,
+    ISP_EVAL_MODULE_DESPIKE = 11
 } isp_eval_module;
 
 typedef enum isp_eval_provenance {

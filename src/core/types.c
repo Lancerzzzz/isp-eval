@@ -2,39 +2,48 @@
 
 #include <string.h>
 
+typedef struct module_name_entry {
+    isp_eval_module module;
+    const char *name;
+} module_name_entry;
+
+/* Single token table for manifest parsing and report naming. */
+static const module_name_entry module_name_table[] = {
+    {ISP_EVAL_MODULE_3DNR, "3dnr"},
+    {ISP_EVAL_MODULE_HDR, "hdr"},
+    {ISP_EVAL_MODULE_WDR, "wdr"},
+    {ISP_EVAL_MODULE_ALSC, "alsc"},
+    {ISP_EVAL_MODULE_CCM, "ccm"},
+    {ISP_EVAL_MODULE_DEMOSAIC, "demosaic"},
+    {ISP_EVAL_MODULE_LUMA_NR, "luma_nr"},
+    {ISP_EVAL_MODULE_CHROMA_NR, "chroma_nr"},
+    {ISP_EVAL_MODULE_SHARPNESS, "sharpness"},
+    {ISP_EVAL_MODULE_DPC, "dpc"},
+    {ISP_EVAL_MODULE_DESPIKE, "despike"},
+};
+
 const char *isp_eval_module_name(isp_eval_module module)
 {
-    switch (module) {
-    case ISP_EVAL_MODULE_3DNR:
-        return "3dnr";
-    case ISP_EVAL_MODULE_HDR:
-        return "hdr";
-    case ISP_EVAL_MODULE_WDR:
-        return "wdr";
-    case ISP_EVAL_MODULE_ALSC:
-        return "alsc";
-    case ISP_EVAL_MODULE_CCM:
-        return "ccm";
-    case ISP_EVAL_MODULE_DEMOSAIC:
-        return "demosaic";
-    case ISP_EVAL_MODULE_UNKNOWN:
-    default:
-        return "unknown";
+    size_t i;
+
+    for (i = 0; i < sizeof(module_name_table) / sizeof(module_name_table[0]); ++i) {
+        if (module_name_table[i].module == module) {
+            return module_name_table[i].name;
+        }
     }
+    return "unknown";
 }
 
 bool isp_eval_module_from_name(const char *name, isp_eval_module *out)
 {
-    static const isp_eval_module values[] = {ISP_EVAL_MODULE_3DNR, ISP_EVAL_MODULE_HDR,  ISP_EVAL_MODULE_WDR,
-                                             ISP_EVAL_MODULE_ALSC, ISP_EVAL_MODULE_CCM,  ISP_EVAL_MODULE_DEMOSAIC};
     size_t i;
 
     if (name == NULL || out == NULL) {
         return false;
     }
-    for (i = 0; i < sizeof(values) / sizeof(values[0]); ++i) {
-        if (strcmp(name, isp_eval_module_name(values[i])) == 0) {
-            *out = values[i];
+    for (i = 0; i < sizeof(module_name_table) / sizeof(module_name_table[0]); ++i) {
+        if (strcmp(name, module_name_table[i].name) == 0) {
+            *out = module_name_table[i].module;
             return true;
         }
     }
