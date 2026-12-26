@@ -70,6 +70,7 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
     bool seen_manifest = false;
     bool seen_out = false;
     bool seen_crop = false;
+    isp_eval_cli_command command;
 
     if (errbuf != NULL && errbuf_size > 0) {
         errbuf[0] = '\0';
@@ -82,7 +83,8 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
         return usage_error(errbuf, errbuf_size, "missing command");
     }
     if (argc == 1) {
-        return usage_error(errbuf, errbuf_size, "missing command (expected 'run', '--version' or '--help')");
+        return usage_error(errbuf, errbuf_size,
+                           "missing command (expected 'run', 'trace', '--version' or '--help')");
     }
 
     if (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-V") == 0) {
@@ -99,7 +101,11 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
         opts->command = ISP_EVAL_CLI_CMD_HELP;
         return 0;
     }
-    if (strcmp(argv[1], "run") != 0) {
+    if (strcmp(argv[1], "run") == 0) {
+        command = ISP_EVAL_CLI_CMD_RUN;
+    } else if (strcmp(argv[1], "trace") == 0) {
+        command = ISP_EVAL_CLI_CMD_TRACE;
+    } else {
         return usage_error(errbuf, errbuf_size, "unknown command '%s'", argv[1]);
     }
 
@@ -148,7 +154,7 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
             continue;
         }
 
-        if (match_option(arg, "--crop-frame", &inline_value)) {
+        if (command == ISP_EVAL_CLI_CMD_RUN && match_option(arg, "--crop-frame", &inline_value)) {
             uint32_t offset = 0;
 
             if (seen_crop) {
@@ -185,7 +191,7 @@ int isp_eval_cli_parse_args(int argc, char *const argv[], isp_eval_cli_options *
     if (!seen_out) {
         return usage_error(errbuf, errbuf_size, "missing required option '--out'");
     }
-    opts->command = ISP_EVAL_CLI_CMD_RUN;
+    opts->command = command;
     return 0;
 }
 
@@ -200,12 +206,13 @@ void isp_eval_cli_usage(FILE *stream, const char *prog)
     (void)fprintf(stream,
                   "Usage:\n"
                   "  %s run --manifest <path> --out <dir> [--crop-frame <offset>]\n"
+                  "  %s trace --manifest <path> --out <dir>\n"
                   "  %s --version\n"
                   "  %s --help\n"
                   "\n"
                   "Options:\n"
-                  "  --manifest <path>      schema-1 manifest file (.ini)\n"
-                  "  --out <dir>            output directory for summary.txt, metrics.csv and crops/\n"
+                  "  --manifest <path>      schema-1 manifest (.ini) for run, or trace v1 manifest for trace\n"
+                  "  --out <dir>            output directory (image report/crops or trace summary/metrics)\n"
                   "  --crop-frame <offset>  0-based frame offset within compared frames (default 0)\n"
                   "  --version              print version and contract version\n"
                   "  --help                 print this help\n"
@@ -215,7 +222,7 @@ void isp_eval_cli_usage(FILE *stream, const char *prog)
                   "  2  usage error\n"
                   "  3  manifest/file/source/report error\n"
                   "  4  evaluator hard error\n",
-                  name, name, name);
+                  name, name, name, name);
 }
 
 void isp_eval_cli_evaluator_version(char *out, size_t out_size)

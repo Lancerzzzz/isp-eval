@@ -1,0 +1,12 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_trace_ae_flicker test_trace_ae_flicker.c)
+target_link_libraries(isp_eval_test_trace_ae_flicker PRIVATE isp_eval_trace_ae_flicker isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_trace_ae_flicker)
+
+add_test(NAME trace_ae_flicker.positive COMMAND isp_eval_test_trace_ae_flicker positive)
+add_test(NAME trace_ae_flicker.negative COMMAND isp_eval_test_trace_ae_flicker negative)
+add_test(NAME trace_ae_flicker.boundary COMMAND isp_eval_test_trace_ae_flicker boundary)
+add_test(NAME trace_ae_flicker.hardware COMMAND isp_eval_test_trace_ae_flicker hardware)

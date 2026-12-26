@@ -1,189 +1,176 @@
-# isp-eval 0.4.0
+# isp-eval 0.5.0
 
-轻量、文件版的 ISP 模块 A/B 效果对比评估工具（纯 C11 + CMake/CTest，零第三方运行时依赖）。
+轻量、文件版的 ISP 模块 A/B 效果对比与设备日志证据评估套件（纯 C11 + CMake/CTest，零第三方运行时依赖）。
 
-它比较**同一份源输入经外部 ISP/处理链跑出的 OFF/ON 两组输出**（NV12 或 PPM 视图），输出每项指标的 A/B 值、单位、方向、有效性及原因、副作用状态、结论、同帧 OFF/ON 局部并排图/差异图、`metrics.csv` 与可读摘要。它**不实现 ISP、不读取 RAW、不驱动或控制 ISP 设备**。
+`isp-eval` 有两条相互独立的评估路径：
 
-当前版本：`0.4.0`（`ISP_EVAL_VERSION_STRING = "0.4.0"`），契约版本 `ISP_EVAL_CONTRACT_VERSION = 1`，清单 schema `1`，未新增清单字段或参考 kind。完整契约见 [`docs/contract.md`](docs/contract.md)，40 族覆盖清单与后续批次见 [`docs/next.md`](docs/next.md)，v0.4 QA 记录见 [`docs/qa_render.md`](docs/qa_render.md)。
+- `run`（图像 schema 1）：比较同一源输入经外部 ISP/处理链输出的 OFF/ON 两组文件（NV12 或 PPM），覆盖 **25 个图像模块**，只做输出域文件级现象与目标参考评估。
+- `trace`（trace schema 1）：读取本地设备日志清单、固定 22 核心列逐帧 CSV、真实原始观测列与独立参考/场景事件，覆盖 **15 个设备/日志族**，只做本地日志证据与受控参考评估。
 
-> **验证状态声明**：本版本文档记录干净构建、CTest、自动化 QA 与实际 CLI 验证结果；所有样本和报告均为 `synthetic_selfcheck` 合成自检，不代表真实 ISP、RAW 内部处理、寄存器/标定或真机画质改善。
+它**不实现 ISP、不读取 RAW、不驱动或控制 ISP 设备、不依赖 SDK 或真实硬件**。25 个图像模块 + 15 个日志族合计 40 族覆盖，但**不是 40 项实机画质或硬件验收**；仓库内全部样本、测试与报告均为 `synthetic_selfcheck` 合成/契约自检，不代表真实 ISP、RAW 内部处理、寄存器/标定、真机画质或设备闭环收益。
 
-## 0.4.0 变更摘要
+当前版本：`0.5.0`（`ISP_EVAL_VERSION_STRING = "0.5.0"`），`ISP_EVAL_CONTRACT_VERSION = 1`，图像清单 schema `1`，trace schema `1`。完整契约见 [`docs/contract.md`](docs/contract.md)，40 族覆盖与边界见 [`docs/next.md`](docs/next.md)，trace 短示例见 [`docs/trace_example.md`](docs/trace_example.md)，v0.5 QA 记录见 [`docs/qa_trace.md`](docs/qa_trace.md)，trace 解析/报告见 [`docs/trace_io.md`](docs/trace_io.md)。
 
-- 版本号由 `0.3.0` 更新为 `0.4.0`；已验证实现、既有阈值、QA 断言、样本与旧版行为保持不变，v0.4 九模块实现、27 例生成器、独立 QA 与共享目标参考独立性校验均已合入。
-- 当前共有 **25 个文件级评估模块**：v0.1 基线 6 个 + v0.2 5 个 + v0.3 5 个 + v0.4 9 个，统一使用 `isp_eval_eval_<id>(const isp_eval_eval_input *, isp_eval_module_result *, isp_eval_error *)` 签名、schema 1 与既有报告格式。
-- 四套独立合成样本生成器合计 **77 个合成自检用例**：`isp_eval_synth` 19 例（v0.1.0，历史兼容）、`isp_eval_synth_detail` 15 例（v0.2.0，历史兼容）、`isp_eval_synth_optics` 16 例（v0.3.0）、`isp_eval_synth_render` 27 例（v0.4.0，九模块各 3 例）。
-- 自动化和独立 QA 覆盖 **161 个负例运行**：原 QA 13 + QA detail 25 + QA optics 29 + QA render 94；另含 `qa_render` 27 个正常例、旧 50 例，合计 77 个实际 CLI 合成样本复核。
-- 当前全量复验：干净构建零告警，CTest **168/168 通过、0 skipped**；实际 CLI 77 个合成样本（期望判定/模块/有效指标/CSV/局部图）与 161 个负例全部通过；所有结果仍为合成自检，不代表真实 ISP 或真机画质改善。
+> **验证状态声明**：本文档记录干净构建、CTest、自动化 QA 与实际 CLI 验证结果（v0.5.0 集成与独立 QA 均 242/242 通过）；所有合成样本与报告均不代表真实 ISP、RAW 内部处理或真机画质改善。
 
-## 25 个文件评估模块
+## 0.5.0 变更摘要
+
+- 产品版本更新为 `0.5.0`；契约版本 `1`、图像 schema `1`、trace schema `1` 保持不变。
+- 完成 15 个设备/日志族：`I07 RGBIR`、`A01–A04 AE`、`A05–A06 AWB`、`A07–A09 AF`、`S01–S05`，新增独立 `isp_eval trace` 子命令、固定 trace manifest/逐帧 CSV 解析、分派与报告输出。
+- 新增第五个独立合成生成器 `isp_eval_synth_trace`（45 例 = 15 族 × 正例/副作用/不变例）；五套生成器共 **77 个图像 + 45 个日志 = 122 个合成自检场景**。
+- 独立 QA `tests/qa_trace` 覆盖 15 族 **45 正例 + 340 负例 = 385 次真实 CLI 运行**；旧图像 QA 为 **77 场景 + 161 负例**。
+- 最终 trace IO/结构化 RGBIR/QA 改进已合入：参考名裸名解析/相位窗、RGBIR 结构化三 flag 无文本推断、I07 整臂一致、S05 双匹配 nochange、A09 双相位、所有合成样本 `hardware_evidence=unverified`。
+- 当前干净构建零告警，CTest **242/242 通过、0 failed、0 skipped**；真实 CLI trace 45/45 与 QA 340 负例、旧图像 77/161 全部通过；v0.4 既有发布内容保持冻结不改。
+
+## 25 个图像模块（`run`）
 
 ### v0.1.0 基线（6）
 
-| 族 | 模块 token | 功能 | 输入/参考要点 |
-|---|---|---|---|
-| I05 | `alsc` | ALSC 均匀性/偏色 | NV12/PPM 单帧，`center` + 四角 primary、guard |
-| I06 | `demosaic` | Demosaic | PPM 单帧，primary/guard + `ref.full_color` |
-| I08 | `ccm` | CCM 色彩校正 | NV12/PPM 单帧，`chart` + `ref.color_chart` 网格 |
-| I18 | `3dnr` | 3DNR 时域降噪 | NV12 序列，primary 静止区 + guard 运动区 |
-| I23 | `wdr` | WDR | NV12 单帧，`dark`/`bright` primary + guard |
-| I24 | `hdr` | HDR | NV12 单帧，`bright`/`dark` primary + guard；可选长短曝参考 |
+| 族 | token | 能力与边界 |
+|---|---|---|
+| I05 | `alsc` | ALSC 均匀性/偏色（NV12/PPM 单帧，center+四角 primary、guard）；仅输出域，真机未验证 |
+| I06 | `demosaic` | Demosaic（PPM 单帧，primary/guard + `ref.full_color`）；合成自检 |
+| I08 | `ccm` | CCM 色彩校正（单帧 color_chart + `ref.color_chart` 网格）；缺可靠色卡参考不宣称绝对色准 |
+| I18 | `3dnr` | 3DNR 时域降噪（NV12 序列，static primary + motion guard）；完整帧/真机未验证 |
+| I23 | `wdr` | WDR（NV12 单帧，dark/bright primary + guard）；真机未验证 |
+| I24 | `hdr` | HDR（NV12 单帧，bright/dark primary + guard，可选长短曝参考）；真机未验证 |
 
 ### v0.2.0 细节模块（5）
 
-| 族 | 模块 token | 功能 | 输入/参考要点 |
-|---|---|---|---|
-| I02 | `dpc` | 静态/动态坏点、坏点簇 | NV12 单帧，primary 坏点区 + guard 亮点/细线保留区 |
-| I19 | `despike` | DeSpike | NV12 单帧，primary 脉冲区 + guard 小亮点保留区 |
-| I20 | `luma_nr` | 亮度降噪 | NV12 单帧，primary 暗处平坦/文字区 + guard 细节区 |
-| I21 | `chroma_nr` | 色度降噪 | NV12 单帧，primary 色度平坦区 + guard 彩色边缘区 |
-| I22 | `sharpness` | 锐化 | NV12 单帧，primary 文字/斜边区 + guard 白边/噪声/平坦区 |
+| 族 | token | 能力与边界 |
+|---|---|---|
+| I02 | `dpc` | 静态/动态坏点、坏点簇（NV12 单帧，primary 坏点区 + guard 保留区） |
+| I19 | `despike` | DeSpike 脉冲去除（primary 脉冲区 + guard 小亮点保留区） |
+| I20 | `luma_nr` | 亮度降噪（primary 暗处平坦/文字区 + guard 细节区） |
+| I21 | `chroma_nr` | 色度降噪（primary 色度平坦区 + guard 彩色边缘区） |
+| I22 | `sharpness` | 锐化（primary 文字/斜边区 + guard 白边/噪声/平坦区） |
 
 ### v0.3.0 光学/前级输出域模块（5）
 
-| 族 | 模块 token | 功能 | 输入/参考要点 |
-|---|---|---|---|
-| I01 | `obc` | 黑电平 OBC/P1 | NV12 单帧，primary 暗部黑位 + guard；仅输出域 |
-| I03 | `crosstalk` | 串扰 | NV12 单帧，primary 高频格纹 + guard 真纹理；仅输出域 |
-| I04 | `lsc` | LSC 均匀性 | NV12 单帧，primary 均匀性 + guard；仅输出域 |
-| I10 | `false_color` | 去伪彩 | NV12 单帧，primary 假彩/彩边 + guard 真彩细纹；仅输出域 |
-| I11 | `pfc` | 去紫边 PFC | NV12 单帧，primary 紫边 + guard 真色/边缘；仅输出域 |
-
-### v0.4.0 颜色/影调/转换/去雾/温度补偿模块（9）
-
-v0.4 九模块均为**目标参考驱动的输出域离线评估**：必需的外部目标参考复用既有 `ref.full_color` / `ref.color_chart` / `ref.dark` / `ref.bright`（PPM 单帧）字段，不新增清单键；缺失、无效、退化、维度/网格不符或自证参考一律 `UNVERIFIED`。
-
-| 族 | 模块 token | 功能 | 输入模式 | 必需 primary / guard ROI | 必需目标参考 |
-|---|---|---|---|---|---|
-| I09 | `color_to_gray` | 彩转灰 | NV12 单帧 | `color_bars` / `gray_steps` | `ref.full_color` 目标中性灰输出 |
-| I12 | `hsv` | HSV 色相/饱和度/明度 | NV12 单帧 | `color_chart` / `neutral_guard` | `ref.color_chart` 目标色卡 + 网格 |
-| I13 | `saturation` | 饱和度 | NV12 单帧 | `color_patches` / `neutral_guard` | `ref.color_chart` 目标色卡 + 网格 |
-| I14 | `contrast_brightness` | 对比度、亮度、明度 | NV12 单帧 | `tone_steps` / `detail_guard` | `ref.full_color` 目标映射参考 |
-| I15 | `gamma` | RGB/YUV Gamma | NV12 单帧 | `gray_ramp` / `color_guard` | `ref.full_color` 目标 Gamma 参考 |
-| I16 | `adaptive_gamma` | 自适应 Gamma | NV12 时序 `frame_count>=2` | `scene_target` / `flicker_guard` | 同时必需 `ref.dark` + `ref.bright` |
-| I17 | `color_transform` | R2Y / COLORTRANS | NV12 单帧 | `color_bars` / `range_guard` | `ref.full_color` 目标 RGB8 输出 |
-| I25 | `dehaze` | 去雾 | NV12 单帧 | `haze_region` / `detail_guard` | `ref.full_color` 无雾目标参考 |
-| I26 | `temperature_compensation` | 温度补偿 | NV12 时序 `frame_count>=2` 冷→热 | `scene_target` / `color_guard` | `ref.full_color` 稳定目标参考 |
-
-## 目标参考匹配的局限与边界（必读）
-
-- **目标参考是外部文件，不是自动真值**：v0.4 模块要求外部 PPM 目标参考，并按其与 A/B 输出的误差/距离判定；目标参考本身的质量、来源、同源对齐和非退化性必须在实验设计时由用户保证。本工具不能凭像素反推参考是否真实、是否由其它方式生成，也不能把目标误差下降表述为真实 ISP 画质或绝对色准认证。
-- **自证参考保守排除**：`src/core/target_ref.c` 的共享校验只比较调用方已读入的 arm A 计分帧与目标参考帧（不额外消耗 source、不扰动预热/读取失败测试），按帧声明 `range/matrix` 与 stride 转 RGB8 后：全帧目标参考与任一计分帧**逐像素完全相同**才判自证；色卡目标参考在同尺寸整幅逐像素相同，或全部契约网格单元 RGB 均值相同，才判自证。自证返回 `UNVERIFIED` 且指标全无效、副作用 `unmeasured`，原因形如 `reference_equals_input:<kind>[:full_image|:grid]:frame=<绝对帧号>`；原有格式/维度/网格/退化目标/读取错误原因保持优先。
-- **不误杀范围**：高度相似但非逐像素相同的参考、仅局部区域/单元相同、合法独立尺寸色卡（只按网格比较）、B 正确命中目标、旧模块均不被该规则拒绝。该规则是保守排除完整像素相同，**不能据此断定参考来源或意图**；也无法拦截经缩放、加噪、重采样等处理后非逐像素相同的自证构造。
-- **不以样本名/文件名/统计均值判断**：检查只使用实际帧像素/契约网格值，不使用 `case_id`、文件名、路径或全图均值。
-- **输入/时序边界**：单帧模块按契约使用单帧输入；`adaptive_gamma` 与 `temperature_compensation` 只在已读入的计分帧（`start_frame .. start_frame + frame_count - 1`，绝对帧号）上检查，预热帧不参与身份拒绝；温度码不作为摄氏度，不声称设备温度闭环。
-- **输出域边界**：25 个模块只评估输出域文件级 OFF/ON 现象，不能认证 RAW 内部处理、寄存器、标定、增益或 AEC/AWB/AF 闭环；全部合成样本与测试不代表真实数据或真机画质。
-
-## 剩余 15 族（涉及设备/日志，供下一批）
-
-40 族中剩余 **15 族** 均不属于纯离线文件输出域比较：需要设备日志/统计读出、实机闭环控制、专用硬件或标定加载，不能由文件版评估器伪造；下一批需先建立设备桥/日志协议/真机素材采集，再按以下 ID 与名称逐项实现：
-
-| ID | 名称 | 所需设备/日志能力 |
+| 族 | token | 能力与边界 |
 |---|---|---|
-| I07 | RGBIR | 专用 RGBIR 传感器/红外照明硬件，不能以普通 Bayer 代替 |
-| A01 | AE 统计 | 设备 AE 统计快照/日志读出，检查遮挡/移开响应；统计本身不等同画质收益 |
-| A02 | AE 控制 | 实机开关灯/AE 闭环，主体恢复目标亮度且不反复抽动 |
-| A03 | 抗频闪 | 同频闪灯下实机 AE/曝光与帧间亮度波动日志与画面验证 |
-| A04 | AE 策略/HDR/稳定器 | 实机逆光/动态场景策略闭环，主体稳定与亮部细节 |
-| A05 | AWB 统计 | 设备 AWB 统计/增益日志，冷暖切换响应；不能只看稳定标志 |
-| A06 | AWB 控制 | 实机灰卡换光 AWB 闭环，中性偏色与恢复速度 |
-| A07 | AF 查询 | 设备 AF 查询/马达位置与稳定状态日志 |
-| A08 | AF 窗口/滤波统计 | 设备 AF 统计/窗口读出，近远双靶响应 |
-| A09 | AF 搜索/跟踪 | 实机近远靶 AF 搜索/跟踪闭环，少拉风箱 |
-| S01 | 初始化/版本/增益索引 | 设备初始化、版本/增益索引日志读出（只作设备状态，不计画质收益） |
-| S02 | 旁路 | 设备旁路开关/读回与原画面恢复（旁路成功不是画质提升） |
-| S03 | IQ/标定加载 | 设备 IQ/标定加载状态与敏感靶实测（加载成功≠画质提升） |
-| S04 | DUMMY | 设备接口/占位行为记录，无明确画质行为时不纳入收益 |
-| S05 | 日夜检测 | 实机明暗渐变/日夜切换闭环，不来回跳 |
+| I01 | `obc` | 黑电平 OBC/P1（NV12 单帧，primary 暗部黑位 + guard）；仅输出域，不认证 RAW 内部 OBC/P1 |
+| I03 | `crosstalk` | 串扰（primary 高频格纹 + guard 真纹理）；仅输出域 |
+| I04 | `lsc` | LSC 均匀性（primary 均匀性 + guard）；与 I05 ALSC 分开登记；不认证 RAW 内部 LSC 标定 |
+| I10 | `false_color` | 去伪彩（primary 假彩/彩边 + guard 真彩细纹）；仅输出域 |
+| I11 | `pfc` | 去紫边 PFC（primary 紫边 + guard 真色/边缘）；仅输出域 |
 
-## 快速开始（源码构建）
+### v0.4.0 目标参考离线模块（9）
+
+| 族 | token | 能力、必需输入/目标参考与边界 |
+|---|---|---|
+| I09 | `color_to_gray` | NV12 单帧；`color_bars`/`gray_steps` + `ref.full_color` 中性灰目标 |
+| I12 | `hsv` | NV12 单帧；`color_chart`/`neutral_guard` + `ref.color_chart` 目标色卡+网格 |
+| I13 | `saturation` | NV12 单帧；`color_patches`/`neutral_guard` + `ref.color_chart`；盲增饱和不奖励 |
+| I14 | `contrast_brightness` | NV12 单帧；`tone_steps`/`detail_guard` + `ref.full_color`；盲提亮/拉对比不奖励 |
+| I15 | `gamma` | NV12 单帧；`gray_ramp`/`color_guard` + `ref.full_color` 目标 Gamma 参考 |
+| I16 | `adaptive_gamma` | NV12 时序 `frame_count>=2`；`scene_target`/`flicker_guard` + `ref.dark`+`ref.bright` |
+| I17 | `color_transform` | NV12 单帧；`color_bars`/`range_guard` + `ref.full_color` 目标 RGB8 |
+| I25 | `dehaze` | NV12 单帧；`haze_region`/`detail_guard` + `ref.full_color` 无雾目标 |
+| I26 | `temperature_compensation` | NV12 时序冷→热；`scene_target`/`color_guard` + `ref.full_color` 稳定目标；温度码不作摄氏度、无设备闭环 |
+
+- 图像模块只评估同源外部 OFF/ON 输出文件；不读 RAW、不认证 RAW 内部/寄存器/标定或真机画质；目标参考匹配与保守自证排除规则见 `docs/contract.md` §12.2/§12.2.1，不能凭像素反推参考来源。
+
+## 15 个日志族（`trace`）
+
+`trace` 读取 `trace_schema=1` 清单 + 22 核心列逐帧 CSV + `[values]` 声明的真实逐帧原始观测列 + 独立参考/场景事件。**原始观测列不是输出指标**：详细字段/单位/事件/参考/最小有效序列/缺证据原因见 `docs/contract.md` §13.5.1–§13.5.3；每个族的短格式示例见 `docs/trace_example.md`。
+
+| 族 | token | 能力、参考/输入要点与边界 |
+|---|---|---|
+| I07 | `rgbir` | RGBIR 能力/硬件证据；三列结构化 flag（能力、照明读回、普通模式污染，整臂一致），独立 `reference.hardware_spec` + capability 事件+B 对齐帧；无文本推断/缺列回退；`controlled_ab` 恒 `unverified` |
+| A01 | `ae_stats` | AE 统计；原始 reported/observed luma、latency、clip 列；`reference.target_luma`；post 配对≥3；输出 luma 误差/延迟/clip |
+| A02 | `ae_control` | AE 控制；逐帧 `ae_control_luma`；`reference.target_luma`；post≥3 对且双臂连续 2 对进入±8；输出 settle/luma 误差/振荡 |
+| A03 | `ae_flicker` | AE 抗频闪；频闪带/条带/延迟/欠曝四列；`reference.flicker_source`（Hz+时间对齐）；post≥4 对且覆盖≥2 周期 |
+| A04 | `ae_policy` | AE 策略/HDR/稳定器；主体/高光 luma 与 clip；`reference.target_luma`；post≥3 且双臂收敛 |
+| A05 | `awb_stats` | AWB 统计；三列独立 chroma/latency/cast；`reference.neutral_target`；前/后锚窗+后测量窗 |
+| A06 | `awb_control` | AWB 控制；**仅逐帧 `awb_chroma_error` 序列**；settle≤3.0 尾部保持、振荡由序列方向反转推导；输出 settle/均值/振荡数 |
+| A07 | `af_query` | AF 查询；request/response 时间与上报/马达位置；`reference.af_target`；query 对齐、位置锁±2 steps |
+| A08 | `af_window` | AF 窗口/滤波统计；窗口起止与内/外峰值/能量六列；`reference.af_target`；唯一共享扰动事件后响应行 |
+| A09 | `af_search` | AF 搜索/跟踪；逐帧 `af_motor_position_steps`；**两个独立 near/far 相位事件**+参考值；每相位末段锁定±2 steps；输出最坏焦点时间/残差/拉风箱与失锁 |
+| S01 | `init_gain` | 初始化/版本/增益索引；4 列 + `reference.expected_state`；`controlled_ab` 恒 `unverified`，仅状态/执行证据 |
+| S02 | `bypass` | 旁路；读回确认/恢复误差/延迟/伪影 + `reference.restore_reference`；旁路成功本身不算提升 |
+| S03 | `iq_load` | IQ/标定加载；加载/校验/敏感靶误差/伪影 + `reference.calibration_expected`；加载成功不直接算改善 |
+| S04 | `dummy` | **仅占位能力标记** `dummy_interface_flag`；`controlled_ab`/`hardware_evidence` 恒 `unverified`、`side_effect=unmeasured`；无质量收益，不验证真实设备行为 |
+| S05 | `day_night` | 日夜检测；切换延迟/状态匹配/抖动 + `reference.day_night_scene`；两臂均未达目标（0/0）判 `unverified` 不算无变化 |
+
+- 三类结论 `log_format` / `controlled_ab` / `hardware_evidence` 与 `side_effect` 始终分列；`synthetic_selfcheck` 全部强制 `hardware_evidence=unverified`。
+- **硬件声明仅为日志证据，不验证来源**：`provenance=device_record`、`source`/`device`/`scene` 是自由文本声明，`hardware_evidence=confirmed` 只证明日志字段/事件/参考/观测内部一致，不证明真实设备、真实传感器或数据来源；真实来源核验需设备签名/采集链路或设备桥，超出本工具。
+- **帧级多参考限制**：每帧只有一组 `reference_present/valid/independent/reference_missing`；A09 多参考（`af_target`+`af_target_near`/`af_target_far`）的额外参考状态只在清单级检查，帧级不能逐帧分别表达每个参考的缺失状态。
+
+## 快速开始（真实命令）
 
 要求 CMake ≥ 3.16、CTest、C11 编译器（如 MinGW-w64 GCC）与 Ninja/MinGW Makefiles；脚本只在本进程设置 PATH/TMP，产物全部写入项目 `build/`：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
+
+# 版本应为 isp-eval 0.5.0+git.<commit> (contract 1)
 .\build\dev\src\cli\isp_eval.exe --version
 .\build\dev\src\cli\isp_eval.exe --help
-# 版本应为 isp-eval 0.4.0+git.<commit> (contract 1)
-```
 
-### 四套生成器与 77 个合成示例
+# 日志 trace 示例（docs/trace_example.ini；真实 CLI 验证结果：
+# log_format=valid, controlled_ab=improved, side_effect=clean, hardware_evidence=unverified）
+.\build\dev\src\cli\isp_eval.exe trace --manifest docs\trace_example.ini --out build\trace_example_out
+Get-Content build\trace_example_out\summary.txt
+Get-Content build\trace_example_out\metrics.csv
 
-```powershell
-# 1) v0.4.0 九模块 27 例目标参考样本（96x64 NV12 + 目标 PPM）
-.\build\dev\tools\synth_render\isp_eval_synth_render.exe --out build\generated_render27
-
-# 2) v0.3.0 五模块 16 例光学样本
-.\build\dev\tools\synth_optics\isp_eval_synth_optics.exe --out build\generated_optics
-
-# 3) v0.2.0 五模块 15 例细节样本（历史兼容）
-.\build\dev\tools\synth_detail\isp_eval_synth_detail.exe --out build\generated_detail
-
-# 4) v0.1.0 原 6 模块 19 例历史样本（冻结）
+# 五套生成器（77 图像 + 45 日志 = 122 个合成自检场景，输出目录在 build/ 内）
 .\build\dev\tools\synth\isp_eval_synth.exe --out build\generated_legacy19
-```
+.\build\dev\tools\synth_detail\isp_eval_synth_detail.exe --out build\generated_detail15
+.\build\dev\tools\synth_optics\isp_eval_synth_optics.exe --out build\generated_optics16
+.\build\dev\tools\synth_render\isp_eval_synth_render.exe --out build\generated_render27
+.\build\dev\tools\synth_trace\isp_eval_synth_trace.exe --out build\generated_trace45
 
-### 运行 CLI 查看报告
-
-```powershell
-# 示例：运行 v0.4 color_transform 正例（B 臂正确命中目标参考；应 improved/clean）
+# 图像 run 示例（v0.4 目标参考模块：B 臂正确命中目标参考，应 improved/clean）
 .\build\dev\src\cli\isp_eval.exe run --manifest build\generated_render27\synthetic_color_transform\manifest.ini --out build\reports\synthetic_color_transform
 Get-Content build\reports\synthetic_color_transform\summary.txt
 Get-Content build\reports\synthetic_color_transform\metrics.csv
 # 局部图：build\reports\synthetic_color_transform\crops\<roi>_{off,on,ab,diff}.ppm
+
+# 完整测试（应为 242/242 通过，0 skipped）
+ctest --test-dir build\dev --output-on-failure
 ```
 
 CLI 用法：
 
 ```
 isp_eval run --manifest <path> --out <dir> [--crop-frame <offset>]
+isp_eval trace --manifest <path> --out <dir>
 isp_eval --version
 isp_eval --help
 ```
 
-- `run`：加载 schema 1 清单 → 检查模块库可用性 → 打开 A/B 臂与 `present && valid` 参考源 → 按模块表调度求值器 → 写 `summary.txt`、`metrics.csv`、`crops/`（`evaluator_version` 形如 `isp-eval 0.4.0+git.<commit>`；`--crop-frame` 默认 0）→ 关闭全部源。
-- 退出码：`0` 报告已写出（结论可以是 improved / improved_with_cost / no_significant_change / worse / unverified）；`2` 用法错误；`3` 清单/文件/源打开/报告写入错误；`4` 求值器硬错误。错误信息写 stderr。
-- 可选模块库缺失时，CLI 明确报 `is not available in this build` 并退出 `3`、不写报告；绝不伪造成功或空实现。
-- 选项 `--manifest <path>`/`--manifest=<path>` 等写法均支持；重复/缺值/空值/未知选项/非法 `--crop-frame` 返回用法错误 `2`。
+- `run`：加载图像 schema 1 清单 → 检查模块库 → 打开 A/B 源与 `present && valid` 参考 → 调度图像求值器 → 写 `summary.txt`、`metrics.csv`、`crops/`。退出码 `0` 已写报告（结论可为 improved/improved_with_cost/no_significant_change/worse/unverified）；`2` 用法错误；`3` 清单/文件/源/报告错误；`4` 求值器硬错误；缺失可选模块库明确报 `is not available in this build`、退出 3、不写报告。
+- `trace`：解析 trace schema 1 清单与逐帧 CSV → 检查格式/来源/事件时间/参考与执行证据 → 执行对应日志求值器（15 族真实分派）→ 写 `summary.txt`（三类结论+side_effect 分列）与 `metrics.csv`（无 crops）。退出码同上；缺 `trace_io`/模块/输入结构错误退出 3 不写报告；可解析语义缺证据在报告中为 `unverified`/`unmeasured`，绝不假提升。
+- 选项支持 `--manifest <path>`/`--manifest=<path>`、`--out <dir>`/`--out=<dir>`，重复/缺值/空值/未知选项/额外参数为用法错误 2；`--crop-frame` 仅 `run` 支持。
 
-### 实际 CLI 77 例与 161 负例复核说明
+## 真实同源数据接入与限制
 
-- 77 个样本 = 19（v0.1.0 历史）+ 15（v0.2.0）+ 16（v0.3.0 optics）+ 27（v0.4.0 render，九模块各正例/副作用反例/不变反例）。
-- 161 个负例 = 13（原 QA 负例）+ 25（qa_detail）+ 29（qa_optics）+ 94（qa_render）；负例覆盖缺失/无效/截断参考、退化/自证参考、ROI 缺失、开关未确认、A/B 不匹配/帧越界等；期望行为按契约应为 `unverified` 或退出码错误且不写报告，不得误判改善/无变化。
-- 全套 CTest 还包含生成器自检、模块单元测试、公共接口/CLI/契约/io/report 测试与上述 QA 套件；当前全量复验通过，结果仅用于工具链路与判定规则验证。
-
-## 源码构建与测试
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
-# 或手动步骤（示例）：cmake -S . -B build/dev -G Ninja ... 后 cmake --build build/dev 与 ctest --test-dir build/dev --output-on-failure
-```
-
-- 构建脚本自动查找 CMake/Ninja/GCC，可用 `ISP_EVAL_CMAKE`、`ISP_EVAL_CC`、`-BuildDir build/dev` 调整；不下载依赖、不安装、不修改全局配置。
-- 顶层按固定表发现 `src/<id>`、`tests/<id>`、`tools/synth*`、`tests/qa*` 等可选目录（目录含 `CMakeLists.txt` 才纳入）；缺失可选模块库时其他模块照常构建，CLI 对缺失模块明确报不可用。
-- 报告中的 `provenance` 应为 `synthetic_selfcheck` 或清单声明值，`data_note` 保留“仅合成自检、不代表真实 ISP/真机画质”的冻结声明；所有 `synthetic_*` 示例均不得表述为实机改善。
+- **图像 `run`**：用户自行准备**同一源 RAW/场景、同一帧范围**经外部 ISP 得到的 OFF/ON 输出文件（NV12 或 PPM），按 `docs/contract.md` §2–§11 的 schema 1 清单接入；v0.4 九模块还需独立 PPM 目标参考（`ref.full_color`/`ref.color_chart`/`ref.dark`/`ref.bright`）。真实素材可用 `provenance=real_device` 声明；仓库不附带真实数据集。输出只是文件级现象/参考符合度，不能认证 RAW 内部、寄存器、标定或真机画质。
+- **日志 `trace`**：用户按 `docs/contract.md` §13.2–§13.5 提供 `trace_schema=1` 清单、22 核心列逐帧 CSV、每族真实原始观测扩展列、独立参考与场景事件相对时间；真实设备日志可声明 `provenance=device_record`，仓库不包含真实日志/硬件/SDK。
+- **硬件声明不等同硬件验证**：`provenance=device_record` 只是日志声明；`hardware_evidence` 是日志执行字段/事件/参考/观测一致性的本地证据分类，不验证设备身份/数据来源/物理硬件执行；`synthetic_selfcheck` 强制 `unverified`。
+- **帧级多参考限制**：帧级只有一组 `reference_*` 字段，A09 多参考额外状态仅在清单级；不能逐帧分别标记多参考缺失。
+- **S04 DUMMY 仅占位**：`dummy` 不产生质量收益，不验证真实设备接口/行为。
+- **能力边界**：25 个图像模块（输出域文件级）与 15 个日志族（本地日志证据）共 40 族覆盖，**不是 40 项实机画质/硬件验收**；所有合成样本/报告均为 `synthetic_selfcheck` 或契约/QA 自检；目标参考匹配规则不能凭像素反推参考来源；没有真实数据集或第三方素材随仓库分发；v0.5.0 已通过集成与独立 QA 验收，验收范围仅限本仓库文件/日志证据自检。
 
 ## 目录结构（摘要）
 
 ```
-include/isp_eval/      公共头（types/analysis/frame/source/metric/report/manifest/...）
-src/core/              公共校验、结果判定、ROI/帧转换、配对读取与目标参考独立性校验
-src/io/                清单解析与 NV12/PPM 文件源
-src/report/            报告（summary.txt / metrics.csv / crops）
-src/cli/               CLI 与模块表
-src/<id>/              25 个评估模块实现（3dnr/hdr/wdr/alsc/ccm/demosaic/dpc/despike/
-                       luma_nr/chroma_nr/sharpness/obc/lsc/crosstalk/false_color/pfc/
-                       color_to_gray/hsv/saturation/contrast_brightness/gamma/
-                       adaptive_gamma/color_transform/dehaze/temperature_compensation）
-tools/synth/           v0.1.0 原 19 例历史样本生成器（冻结）
-tools/synth_detail/    v0.2.0 独立 15 例样本生成器
-tools/synth_optics/    v0.3.0 独立 16 例光学样本生成器
-tools/synth_render/    v0.4.0 独立 27 例目标参考样本生成器
-tests/                 契约、CLI、io、25 模块、report、synth*/qa* 测试
-docs/contract.md       冻结契约与 v0.4 接口/目标参考规则
-docs/next.md           40 族覆盖清单、当前进度、参考匹配限制与剩余 15 族
-docs/qa_render.md      v0.4 QA 套件记录（含历史差异关闭与验收结果）
-docs/<id>.md           各模块指标/阈值/边界说明（含 25 模块）
+include/isp_eval/      公共头（types/error/frame/roi/manifest/source/metric/analysis/report/trace）
+src/core/              公共校验、结果判定、ROI/帧转换、目标参考独立性校验、trace 模块表/结果辅助
+src/io/                图像清单解析与 NV12/PPM 文件源
+src/report/            图像报告（summary.txt / metrics.csv / crops）
+src/cli/               CLI（run / trace / --version / --help）与图像模块表
+src/<id>/              25 个图像模块实现
+src/trace_<token>/     15 个日志族纯内存评估实现
+src/trace_io/          trace manifest/CSV 解析、分派、证据审核与报告输出
+tools/synth*/          五套独立合成样本生成器（19+15+16+27+45 例）
+tests/                 契约/CLI/io/report/25 图像模块/15 日志族/生成器/旧 QA（qa/qa_detail/qa_optics/qa_render）/独立 QA trace
+docs/contract.md       完整契约（图像 schema 1 + trace schema 1 §13）
+docs/next.md           40 族覆盖、能力边界与真实数据接入
+docs/trace_example.*   trace 短示例（ini/csv/md，真实 CLI 可运行）
+docs/qa_trace.md       v0.5 独立 QA 记录
+docs/qa_render.md 等   v0.4/v0.3/v0.2 历史 QA 记录
 scripts/build.ps1      构建+CTest 脚本
 ```
 

@@ -1,6 +1,7 @@
 #include "cli_args.h"
 
 #include "isp_eval/isp_eval.h"
+#include "isp_eval/trace.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -84,6 +85,9 @@
 #endif
 #ifndef ISP_EVAL_CLI_HAVE_REPORT
 #define ISP_EVAL_CLI_HAVE_REPORT 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_TRACE_IO
+#define ISP_EVAL_CLI_HAVE_TRACE_IO 0
 #endif
 
 static void print_error(const char *message)
@@ -405,6 +409,34 @@ static int cli_run(const isp_eval_cli_options *opts)
 #endif
 }
 
+static int cli_trace(const isp_eval_cli_options *opts)
+{
+#if !ISP_EVAL_CLI_HAVE_TRACE_IO
+    (void)opts;
+    print_error("trace evaluation is not available in this build (missing trace parser/output library); "
+                "no report was written");
+    return ISP_EVAL_CLI_EXIT_INPUT;
+#else
+    isp_eval_error err;
+    isp_eval_status status;
+    char message[ISP_EVAL_REASON_MAX + 64];
+
+    isp_eval_error_clear(&err);
+    status = isp_eval_trace_run_file(opts->manifest_path, opts->output_dir, &err);
+    if (status == ISP_EVAL_OK) {
+        return ISP_EVAL_CLI_EXIT_OK;
+    }
+    (void)snprintf(message, sizeof(message), "trace '%s': %s", opts->manifest_path,
+                   (err.message[0] != '\0') ? err.message : isp_eval_status_name(status));
+    message[sizeof(message) - 1] = '\0';
+    print_error(message);
+    if (status == ISP_EVAL_ERR_INTERNAL || status == ISP_EVAL_ERR_NO_MEMORY) {
+        return ISP_EVAL_CLI_EXIT_EVALUATOR;
+    }
+    return ISP_EVAL_CLI_EXIT_INPUT;
+#endif
+}
+
 int main(int argc, char *argv[])
 {
     isp_eval_cli_options opts;
@@ -434,6 +466,8 @@ int main(int argc, char *argv[])
     }
     case ISP_EVAL_CLI_CMD_RUN:
         return cli_run(&opts);
+    case ISP_EVAL_CLI_CMD_TRACE:
+        return cli_trace(&opts);
     default:
         print_error("internal error: unknown command");
         return ISP_EVAL_CLI_EXIT_USAGE;

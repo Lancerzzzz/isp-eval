@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(isp_eval VERSION 0.4.0 LANGUAGES C)
+project(isp_eval VERSION 0.5.0 LANGUAGES C)
 
 #
 # isp-eval - lightweight file-based ISP A/B evaluation suite
@@ -64,6 +64,26 @@ set(ISP_EVAL_MODULE_STREAMS
     temperature_compensation
 )
 
+# Device/log trace streams (independent `trace` subcommand; optional dirs).
+# These are NOT image schema-1 modules and do not alter ISP_EVAL_MODULE_STREAMS.
+set(ISP_EVAL_TRACE_STREAMS
+    rgbir
+    ae_stats
+    ae_control
+    ae_flicker
+    ae_policy
+    awb_stats
+    awb_control
+    af_query
+    af_window
+    af_search
+    init_gain
+    bypass
+    iq_load
+    dummy
+    day_night
+)
+
 # Frozen stream directory layout. Only directories that already contain a
 # CMakeLists.txt are added, so unfinished streams do not break the build.
 set(ISP_EVAL_SUBDIRS
@@ -73,13 +93,18 @@ set(ISP_EVAL_SUBDIRS
 foreach(module_stream IN LISTS ISP_EVAL_MODULE_STREAMS)
     list(APPEND ISP_EVAL_SUBDIRS "src/${module_stream}")
 endforeach()
+foreach(trace_stream IN LISTS ISP_EVAL_TRACE_STREAMS)
+    list(APPEND ISP_EVAL_SUBDIRS "src/trace_${trace_stream}")
+endforeach()
 list(APPEND ISP_EVAL_SUBDIRS
+    src/trace_io
     src/report
     src/cli
     tools/synth
     tools/synth_detail
     tools/synth_optics
     tools/synth_render
+    tools/synth_trace
     tests/contract
     tests/cli
     tests/io
@@ -87,15 +112,21 @@ list(APPEND ISP_EVAL_SUBDIRS
 foreach(module_stream IN LISTS ISP_EVAL_MODULE_STREAMS)
     list(APPEND ISP_EVAL_SUBDIRS "tests/${module_stream}")
 endforeach()
+foreach(trace_stream IN LISTS ISP_EVAL_TRACE_STREAMS)
+    list(APPEND ISP_EVAL_SUBDIRS "tests/trace_${trace_stream}")
+endforeach()
 list(APPEND ISP_EVAL_SUBDIRS
+    tests/trace_io
     tests/report
     tests/synth
     tests/synth_detail
     tests/synth_optics
     tests/synth_render
+    tests/synth_trace
     tests/qa
     tests/qa_optics
     tests/qa_render
+    tests/qa_trace
 )
 
 foreach(sub IN LISTS ISP_EVAL_SUBDIRS)

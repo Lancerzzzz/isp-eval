@@ -1,0 +1,11 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_trace_awb_control test_trace_awb_control.c)
+target_link_libraries(isp_eval_test_trace_awb_control PRIVATE isp_eval_trace_awb_control isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_trace_awb_control)
+
+add_test(NAME trace_awb_control.positive COMMAND isp_eval_test_trace_awb_control positive)
+add_test(NAME trace_awb_control.negative COMMAND isp_eval_test_trace_awb_control negative)
+add_test(NAME trace_awb_control.format COMMAND isp_eval_test_trace_awb_control format)

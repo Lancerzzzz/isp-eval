@@ -24,7 +24,7 @@ typedef struct isp_eval_report_options {
  * reason recorded in summary); returns an error only on invalid arguments
  * or when summary/metrics cannot be written.
  *
- * evaluator_version must be a non-empty string (e.g. "isp-eval 0.4.0+git.<sha>").
+ * evaluator_version must be a non-empty string (e.g. "isp-eval 0.5.0+git.<sha>").
  * Exact formats and required summary keys are frozen in docs/contract.md.
  */
 isp_eval_status isp_eval_report_write(const isp_eval_manifest *manifest, const isp_eval_module_result *result,

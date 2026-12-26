@@ -1,0 +1,4 @@
+add_library(isp_eval_trace_day_night STATIC trace_day_night.c)
+
+target_link_libraries(isp_eval_trace_day_night PUBLIC isp_eval_core)
+isp_eval_enable_warnings(isp_eval_trace_day_night)

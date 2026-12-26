@@ -8,6 +8,7 @@ add_library(isp_eval_core STATIC
     pair.c
     analysis.c
     target_ref.c
+    trace.c
 )
 
 target_include_directories(isp_eval_core PUBLIC "${PROJECT_SOURCE_DIR}/include")

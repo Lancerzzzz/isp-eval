@@ -15,7 +15,8 @@
 typedef enum isp_eval_cli_command {
     ISP_EVAL_CLI_CMD_RUN = 1,
     ISP_EVAL_CLI_CMD_VERSION = 2,
-    ISP_EVAL_CLI_CMD_HELP = 3
+    ISP_EVAL_CLI_CMD_HELP = 3,
+    ISP_EVAL_CLI_CMD_TRACE = 4
 } isp_eval_cli_command;
 
 typedef struct isp_eval_cli_options {
@@ -37,6 +38,8 @@ typedef struct isp_eval_cli_options {
  *   isp_eval --help | -h | help
  *   isp_eval run --manifest <path> --out <dir> [--crop-frame <offset>]
  *   isp_eval run --manifest=<path> --out=<dir> [--crop-frame=<offset>]
+ *   isp_eval trace --manifest <path> --out <dir>
+ *   isp_eval trace --manifest=<path> --out=<dir>
  *
  * Options may appear in any order; duplicates, unknown arguments, missing or
  * empty values and invalid/overflowing u32 crop offsets are usage errors.
@@ -49,8 +52,8 @@ void isp_eval_cli_usage(FILE *stream, const char *prog);
 
 /*
  * Build the evaluator_version string recorded in reports:
- * "isp-eval 0.4.0+git.<commit>" when a commit was injected at configure time,
- * otherwise "isp-eval 0.4.0".
+ * "isp-eval 0.5.0+git.<commit>" when a commit was injected at configure time,
+ * otherwise "isp-eval 0.5.0".
  */
 void isp_eval_cli_evaluator_version(char *out, size_t out_size);
 

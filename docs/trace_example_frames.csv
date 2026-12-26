@@ -1,0 +1,17 @@
+trace_schema,frame_index,time_ms,arm,source,device,scene,config_requested,config_readback,config_applied,effective,readback_ok,stable,event_id,event_kind,event_time_ms,perturbation,reference_present,reference_valid,reference_independent,reference_missing,missing_fields,ae_control_luma
+1,0,920,A,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=off,ae_control=off,ae_control=off,yes,yes,unknown,light_step,perturbation,1000,no,yes,yes,yes,,,185
+1,0,920,B,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=on,ae_control=on,ae_control=on,yes,yes,unknown,light_step,perturbation,1000,no,yes,yes,yes,,,185
+1,1,960,A,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=off,ae_control=off,ae_control=off,yes,yes,unknown,light_step,perturbation,1000,no,yes,yes,yes,,,180
+1,1,960,B,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=on,ae_control=on,ae_control=on,yes,yes,unknown,light_step,perturbation,1000,no,yes,yes,yes,,,180
+1,2,1000,A,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=off,ae_control=off,ae_control=off,yes,yes,unknown,light_step,perturbation,1000,yes,yes,yes,yes,,,165
+1,2,1000,B,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=on,ae_control=on,ae_control=on,yes,yes,unknown,light_step,perturbation,1000,yes,yes,yes,yes,,,160
+1,3,1040,A,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=off,ae_control=off,ae_control=off,yes,yes,unknown,light_step,perturbation,1000,yes,yes,yes,yes,,,150
+1,3,1040,B,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=on,ae_control=on,ae_control=on,yes,yes,unknown,light_step,perturbation,1000,yes,yes,yes,yes,,,136
+1,4,1080,A,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=off,ae_control=off,ae_control=off,yes,yes,unknown,light_step,perturbation,1000,yes,yes,yes,yes,,,138
+1,4,1080,B,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=on,ae_control=on,ae_control=on,yes,yes,unknown,light_step,perturbation,1000,yes,yes,yes,yes,,,128
+1,5,1120,A,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=off,ae_control=off,ae_control=off,yes,yes,unknown,settle_check,settle,1160,yes,yes,yes,yes,,,130
+1,5,1120,B,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=on,ae_control=on,ae_control=on,yes,yes,unknown,settle_check,settle,1160,yes,yes,yes,yes,,,128
+1,6,1160,A,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=off,ae_control=off,ae_control=off,yes,yes,unknown,settle_check,settle,1160,yes,yes,yes,yes,,,128
+1,6,1160,B,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=on,ae_control=on,ae_control=on,yes,yes,unknown,settle_check,settle,1160,yes,yes,yes,yes,,,128
+1,7,1200,A,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=off,ae_control=off,ae_control=off,yes,yes,unknown,settle_check,settle,1160,yes,yes,yes,yes,,,128
+1,7,1200,B,synthetic_trace_example/logs,example-device-fw-0.0,light_step_target_luma,ae_control=on,ae_control=on,ae_control=on,yes,yes,unknown,settle_check,settle,1160,yes,yes,yes,yes,,,128

@@ -1,0 +1,4 @@
+add_library(isp_eval_trace_iq_load STATIC trace_iq_load.c)
+
+target_link_libraries(isp_eval_trace_iq_load PUBLIC isp_eval_core)
+isp_eval_enable_warnings(isp_eval_trace_iq_load)

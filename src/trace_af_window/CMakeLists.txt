@@ -1,0 +1,4 @@
+add_library(isp_eval_trace_af_window STATIC trace_af_window.c)
+
+target_link_libraries(isp_eval_trace_af_window PUBLIC isp_eval_core)
+isp_eval_enable_warnings(isp_eval_trace_af_window)

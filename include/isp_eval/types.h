@@ -7,7 +7,7 @@
 
 /* Contract version of the public headers and manifest schema (schema = 1). */
 #define ISP_EVAL_CONTRACT_VERSION 1
-#define ISP_EVAL_VERSION_STRING "0.4.0"
+#define ISP_EVAL_VERSION_STRING "0.5.0"
 
 /* Fixed buffer sizes (including the terminating NUL). */
 #define ISP_EVAL_NAME_MAX 64

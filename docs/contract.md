@@ -349,7 +349,7 @@ CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂
 
 头文件（W1 独占，所有路只读 include，不改签名/结构体/枚举）：
 
-- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.4.0"`。
+- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.5.0"`。
 - `types.h`：所有枚举/常量/`isp_eval_roi`/`isp_eval_frame_view`/`isp_eval_source_info`/`isp_eval_source_spec`/`isp_eval_ref_spec`/`isp_eval_manifest`；枚举 token 与 `from_name` 解析函数（W2/报告共用，保证 token 唯一来源）。
 - `error.h`：`isp_eval_status`、`isp_eval_error`、`isp_eval_status_name`、`isp_eval_error_clear/set`。
 - `frame.h`：`isp_eval_frame_validate`、`isp_eval_frame_to_rgb8`、`isp_eval_frame_get_rgb8`。
@@ -693,3 +693,231 @@ isp_eval_status isp_eval_eval_<id>(const isp_eval_eval_input *input,
 ### 12.3 可选样本/QA 目录与样本约定
 
 - 顶层已可选发现并合入 `tools/synth_render`、`tests/synth_render`、`tests/qa_render`（目录存在且含 `CMakeLists.txt` 才纳入）；生成器目标 `isp_eval_synth_render` 覆盖九模块 27 例正常/副作用/不变样本，使用独立目标 PPM 参考，保留 `provenance = synthetic_selfcheck` 与冻结 `data_note`；`tests/synth_render` 与 `tests/qa_render` 已覆盖独立像素/CLI 自检与 27 正常例 + 94 负例 QA 验收。
+
+---
+
+## 13. 独立日志评估公共契约（`trace` 子命令，trace schema 1）
+
+本契约在已冻结的 v0.4.0 基础上定义独立于 image schema-1 的**纯 C11 日志评估层**，覆盖 15 个设备/日志族：`I07 RGBIR`、`A01–A04 AE`、`A05–A06 AWB`、`A07–A09 AF`、`S01–S05`。当前 v0.5.0 已合入公共层、15 族纯内存分析器、`tools/synth_trace` 生成器、`src/trace_io` 解析/输出与独立 QA `tests/qa_trace`。它与 image schema-1 的 `run` 命令、25 个既有图像模块、报告格式、阈值、既有测试和 v0.4 发布内容完全分离；不依赖 ISP SDK、不依赖真实硬件、不读 RAW、不控制设备，不写任何假成功。产品版本为 `0.5.0`，`ISP_EVAL_CONTRACT_VERSION = 1`、清单 schema `1` 与 `ISP_EVAL_TRACE_SCHEMA_VERSION = 1` 不变。25 个图像模块与 15 个日志族各评估文件/日志证据，**不等于 40 项实机画质或硬件验收**。
+
+### 13.1 子命令、输入与报告语义
+
+- **CLI**：新增独立子命令 `isp_eval trace --manifest <path> --out <dir>`（支持 `--manifest=<path>`、`--out=<dir>`，选项可任意顺序，重复/缺值/空值/未知选项/额外位置参数/`--crop-frame` 均为用法错误退出 `2`）。`trace` 不写图像 `crops/`，不调用 image 模块表。
+- **入口**：公共头 `include/isp_eval/trace.h` 声明 `isp_eval_trace_run_file(manifest_path, out_dir, err)` 作为解析/CLI/输出来源组的 runner 接口；CLI 仅在可选目标 `isp_eval_trace_io` 存在且链接时调用它，否则明确报 `trace evaluation is not available in this build (missing trace parser/output library); no report was written` 并退出 `3`、不创建报告目录/文件。缺失任一 trace 模块库时同样由 runner 明确报不可用（退出 `3`、不写报告），绝不写空报告或假通过。
+- **退出码与报告**：`0` 已写报告（即使结论为 `unverified`/`invalid`/`not_confirmed`/`contradicted`）；`2` 用法错误；`3` trace 清单/CSV/版本/表头/IO/缺失模块库/报告写入错误（不写报告）；`4` 求值器硬错误/内部错误（不写报告）。清单/CSV 结构或版本无法解析属于 `3` 且不写报告；成功解析后出现的语义证据不足（缺参考、缺关键量、时间未对齐、readback/applied 缺失）写入报告，对应结论必须 `unverified` 并写明原因，不得判提升。硬错误不得覆盖为成功。
+- **三类结论分开**：`summary.txt` 必须分别记录且不得合并成单一 `verdict=improved`：
+  - `log_format: valid|invalid|unverified` + `log_format_reason`；
+  - `controlled_ab: improved|no_significant_change|worse|unverified` + `controlled_ab_reason`；
+  - `hardware_evidence: confirmed|not_confirmed|contradicted|unverified` + `hardware_evidence_reason`；
+  - 另有 `side_effect: unmeasured|clean|cost` + `side_effect_note`，以及 `trace_schema/module/trace_id/source/device/scene/provenance` 和 `metrics:` 列表。`metrics.csv` 沿用既有 image `metrics.csv` 列（`module,metric_id,label,role,direction,unit,a_value,b_value,delta,valid,invalid_reason`），`module` 写 trace token；不生成 crop PPM。
+- **三类判定红线**：
+  - `log_format` 检查 schema/版本、固定 CSV 表头与列数、必需元数据、来源/设备/场景一致性、时间戳有效性/顺序、事件引用、参考声明与缺失状态；`log_format != valid` 时 `controlled_ab` 与 `hardware_evidence` 必须为 `unverified`。
+  - `controlled_ab` 仅在 `log_format=valid`、按**场景事件相对时间**对齐（非帧号巧合）、独立参考 `present=yes && valid=yes && independent=yes`、关键值和所需 `effective/readback` 证据齐全、副作用已测（`side_effect != unmeasured`）时，才可给 `improved/no_significant_change/worse`；缺关键量、未对齐、缺/无效/非独立参考、`stable=yes` 自证或只有帧号相同，一律 `unverified`，绝不判 `improved`。无参考或组件缺失不能生成假效果。
+  - `hardware_evidence` 只依据实际执行证据（事件时刻、readback 与实际 applied、effective、readback_ok 相互印证）；只写 `readback_ok=yes` 或 `stable=yes` 不足以 `confirmed`；缺字段为 `unverified`，矛盾为 `contradicted`，明确未执行为 `not_confirmed`；它不因 `controlled_ab=improved` 自动变成 `confirmed`。
+
+### 13.2 固定版本清单（`trace_schema = 1`）
+
+清单为 INI 风格 UTF-8/ASCII 文本；必需节/键如下（未知键/重复键/缺必需键/空必需值/非法枚举为输入错误退出 `3`；语义缺失也可保留在报告中标为 `unverified`，由 runner/模块按既定规则处理；parser 组按本节冻结解析规则）：
+
+```ini
+[trace]
+trace_schema = 1
+module = <15 个 trace token 之一>
+trace_id = <非空唯一记录 ID>
+source = <非空日志/记录来源 ID>
+device = <非空设备/板/固件描述>
+scene = <非空场景/扰动方案描述>
+provenance = device_record | synthetic_selfcheck | <其他显式声明>
+time_basis = relative_ms
+sync_tolerance_ms = <非负十进制 u32，相对时间对齐容差>
+frames_csv = <相对清单的安全路径，指向逐帧 CSV>
+description = <可选短说明>
+
+[arm_a]  # 与 [arm_b] 结构相同
+config_requested = <A 臂请求配置>
+config_readback = <A 臂读回配置>
+config_applied = <A 臂实际生效配置>
+effective = yes | no | unknown
+readback_ok = yes | no | unknown
+
+[event.<id>]
+kind = perturbation | stimulus | restore | settle | capability | query | reference
+time_ms = <相对场景原点的有限十进制毫秒>
+arm = A | B | both | none
+description = <可选>
+
+[reference.<name>]
+kind = <参考类别>
+present = yes | no
+valid = yes | no | unknown
+independent = yes | no | unknown
+source = <独立参考来源 ID/路径>
+value = <可选有限十进制数值>
+expected = <可选文本目标，如版本/状态/校验和>
+unit = <可选；有 value 时必填>
+time_ms = <可选相对时间>
+missing_reason = <present!=yes 或 valid!=yes 时必填，说明缺失/无效原因>
+
+[values]  # 可选，声明逐帧 CSV 核心 22 列之后的观测列
+columns = col1,col2,...       # 安全列名，不重复、不覆盖核心列
+units = unit1,unit2,...       # 与 columns 等长、非空
+```
+
+- 每个 trace 必须声明 `trace_schema=1`、`time_basis=relative_ms`、`sync_tolerance_ms`、`frames_csv`，以及至少一个 `[event.<id>]`；`source/device/scene` 在清单与逐帧 CSV 中都必须非空且一致。`provenance=device_record` 用于真实设备/日志记录，`synthetic_selfcheck` 用于合成自检；任何合成/占位记录不得标为真实设备记录，也不得表述为真机画质或闭环收益。
+- `[event.<id>]` 是场景事件（扰动/激励/恢复/稳定/能力查询/参考时刻），`id` 为节后缀；事件与帧都用同一场景原点下的 `time_ms`。`sync_tolerance_ms` 固定相对时间对齐窗口；**禁止把 A/B 帧号相同当作同步证明**，允许且要求按场景事件相对时间比较（例如帧时间落入事件前后窗内才可配对；窗口由模块文档细化但不得以帧号巧合代替时间依据）。
+- 独立参考可多个；模块表中 `required_reference` 指定的参考必须 `present=yes && valid=yes && independent=yes` 才可用于 `controlled_ab`。缺失/`valid=no`/`independent=no`/非空 `missing_reason` 必须保留在报告中并导致受影响结论 `unverified`；不得忽略缺失状态或补默认值。
+
+### 13.3 固定逐帧 CSV（v1）与扩展测量字段编码
+
+核心列固定为 `ISP_EVAL_TRACE_CSV_HEADER` 的 22 列、顺序与拼写完全一致（由 `src/core/trace.c` 导出并在 `tests/contract/test_trace_contract.c` 校验）；每行必须字段数一致、无引号、字段内不得含逗号/CR/LF，文件为 ASCII/UTF-8 无 BOM、LF 换行、无空行/注释行：
+
+```
+trace_schema,frame_index,time_ms,arm,source,device,scene,config_requested,config_readback,config_applied,effective,readback_ok,stable,event_id,event_kind,event_time_ms,perturbation,reference_present,reference_valid,reference_independent,reference_missing,missing_fields
+```
+
+| # | 核心列 | 取值/编码 | 含义与约束 |
+|---|---|---|---|
+| 1 | `trace_schema` | 固定 `1` | 每行必须为 `1`，与清单 `trace_schema` 一致 |
+| 2 | `frame_index` | 无符号十进制 uint64 | 每臂内 `(arm, frame_index)` 唯一；帧号只是标识，**不能**单独证明 A/B 同步 |
+| 3 | `time_ms` | 有限十进制毫秒（非 NaN/Inf） | 相对场景原点的真实时间；按文档行顺序全局/逐臂单调不减，不可回退；对齐用事件相对时间窗而非帧号 |
+| 4 | `arm` | `A` 或 `B` | A/B 两臂分别记录；同一帧号可在两臂出现但时间仍须各自对齐 |
+| 5 | `source` | 非空文本 | 与清单 `source` 完全一致 |
+| 6 | `device` | 非空文本 | 与清单 `device` 完全一致 |
+| 7 | `scene` | 非空文本 | 与清单 `scene` 完全一致 |
+| 8 | `config_requested` | 非空文本 | 该帧/臂的请求配置；与清单 `[arm_a]/[arm_b]` 一致或按模块规则兼容细化，不得冲突 |
+| 9 | `config_readback` | 非空文本 | 实际读回配置；缺证据用空/unknown 会在模块执行证据门变为 `unverified`，不得省略后伪填 |
+| 10 | `config_applied` | 非空文本 | 实际生效配置；与请求/读回冲突会被判矛盾/未生效 |
+| 11 | `effective` | `yes`/`no`/`unknown` | 实际生效三态；缺证据不得写 `yes` 猜测 |
+| 12 | `readback_ok` | `yes`/`no`/`unknown` | 读回是否成功三态 |
+| 13 | `stable` | `yes`/`no`/`unknown` | 设备上报字段，只作输入；**绝不是**对齐、独立参考、实际生效或硬件执行证明 |
+| 14 | `event_id` | 清单事件 id 或空 | 非空时必须在 `[event.<id>]` 中存在；与帧的时间/臂兼容规则由模块检查 |
+| 15 | `event_kind` | `perturbation`/`stimulus`/`restore`/`settle`/`capability`/`query`/`reference` 或空 | 非空时必须与对应清单事件 `kind` 一致 |
+| 16 | `event_time_ms` | 有限十进制毫秒或空 | 非空时必须与对应清单事件 `time_ms` 一致 |
+| 17 | `perturbation` | `yes`/`no`/`unknown` | 标记该帧是否位于扰动/事件影响段；模块可据此解释副作用移动 |
+| 18 | `reference_present` | `yes`/`no`/`unknown` | 该帧独立参考是否提供；正常证据要求 `yes` |
+| 19 | `reference_valid` | `yes`/`no`/`unknown` | 该帧独立参考是否有效；正常证据要求 `yes` |
+| 20 | `reference_independent` | `yes`/`no`/`unknown` | 该帧独立参考是否独立；正常证据要求 `yes`；不得自证/非独立 |
+| 21 | `reference_missing` | 空或缺失/无效原因文本 | 参考不可用时必填，并与清单 `missing_reason`/参考状态一致；文本不含逗号/CR/LF |
+| 22 | `missing_fields` | 空或 `;` 分隔的缺失字段名 | 表示该帧缺失的核心/扩展现测列（如 `ae_control_luma;af_motor_position_steps`）；非空即证据缺失，不得以 0/默认值补齐 |
+
+**扩展测量字段（`[values]`）编码**：
+
+- 清单 `[values]` 必须同时声明 `columns`（逗号分隔列名）与等长 `units`（逗号分隔单位）；CSV 表头严格为上述 22 个核心列后面按声明顺序追加这些列，字段数 = `22 + columns 数`。列名不得重复、不得覆盖 22 个核心列、总数不超过 `ISP_EVAL_TRACE_MAX_VALUES`（16）；每列单位必须为 §13.5.2 要求的精确拼写（区分大小写）。
+- 观测单元格写**原始逐帧观测值**（有限十进制，非 NaN/Inf；不用千分位/引号/逗号）；flag 仅 `0` 或 `1`，count 为非负整数，code8 通常为有限数且按模块文档域（如 `[0,255]`），`%` 为 `[0,100]`，`ms`/ratio 按模块文档域。不得把模块输出指标（如 `ae_settle_time_ms`、`ae_luma_error`、`flicker_band_amplitude`、`af_focus_time_ms` 等）伪造成观测列；除非 §13.5.2 明确该名称本身是原始观测列（如 A05/S01–S05/I07 的同名原始量），也不得填每臂均值/最终判定值。
+- 单元格为空/非法时解析器必须把对应 `value_valid=false`，并在同一行 `missing_fields` 写出该列名；不得补 0、插值、复制前帧或用默认值。缺少必需列/单位不符/逐帧缺失/`missing_fields` 非空时，受影响的 `controlled_ab`/`hardware_evidence` 必须按模块规则 `unverified`/`unmeasured`，不得判提升。额外未要求列可声明用于保留设备字段，但不得替代必需列，模块可忽略或按文档量化。
+- 参考缺失的帧级表达：正常帧三态 `yes,yes,yes,` 且 `reference_missing` 空；清单声明缺失的参考（如 nochange 证据不足例）对应帧写 `no,no,no,<missing_reason>` 且与清单 `missing_reason` 一致；无必需参考的 S04 DUMMY 帧可写 `no,unknown,unknown,` 且无 `reference_missing`。缺参考信息不得伪装成 `yes`。
+- 所有时间均采用 `time_ms` 场景相对时间；`stable=yes` 只是设备/日志报告的一个输入字段，**不是**对齐、独立参考、实际生效或硬件执行的证明，不能据此自证 `improved/confirmed`。缺少时间戳或事件相对时间未对齐，任何“改善”均无效。
+
+### 13.4 公共头、结果模型与失败安全默认
+
+- `include/isp_eval/trace.h` 冻结 `isp_eval_trace_module`（1–15）、`isp_eval_trace_check_kind`（三类结论）、`isp_eval_trace_format_outcome`、`isp_eval_trace_effect_outcome`、`isp_eval_trace_hw_outcome`、`isp_eval_trace_tri_state`、模块 flags、固定清单/CSV 数据结构（`isp_eval_trace_arm_config`、`isp_eval_trace_event`、`isp_eval_trace_reference`、`isp_eval_trace_value_def`、`isp_eval_trace_frame`、`isp_eval_trace_document`）和结果结构 `isp_eval_trace_result`。
+- 模块函数统一签名：
+
+```c
+isp_eval_status isp_eval_trace_eval_<token>(
+    const isp_eval_trace_document *document,
+    isp_eval_trace_result *out,
+    isp_eval_error *err);
+```
+
+- 公共 core（`src/core/trace.c`）提供模块表 `isp_eval_trace_module_table()`/`isp_eval_trace_module_find()`、token/family/name 查询、枚举名、固定 CSV 头常量，以及 `isp_eval_trace_result_init()`（默认 `log_format=unverified`、`controlled_ab=unverified`、`hardware_evidence=unverified`、副作用 `unmeasured`）和 `isp_eval_trace_result_add_metric()`（新指标默认 `valid=false`）。任何未实现/缺省结果都是 `unverified`，从不默认通过。
+- `include/isp_eval/isp_eval.h` 也包含 `trace.h`；旧 image 头/枚举/API/CLI `run` 不变。`trace.h` 只声明 15 个模块函数与 runner 接口，不包含业务实现；15 族业务实现位于各自 `src/trace_<token>/**` 并已合入当前版本（仍不写空实现/假数据）。
+
+### 13.5 15 族模块表、并行职责：最小输出指标与真实日志观测列
+
+**公共层（已落地）**：`include/isp_eval/trace.h`、`src/core/trace.c`、`src/core/CMakeLists.txt`、`include/isp_eval/isp_eval.h`、`src/cli/cli_args.[ch]`（trace 路由）、`src/cli/cli_main.c`、`src/cli/CMakeLists.txt`、顶层 `CMakeLists.txt`（`ISP_EVAL_TRACE_STREAMS` 与可选目录）、`tests/contract/test_trace_contract.c`、`tests/cli/test_cli_trace_skeleton.c`。15 族分析器、`tools/synth_trace` 生成器、`src/trace_io` 解析/输出与独立 QA `tests/qa_trace` 均已合入，产品版本 `0.5.0`。
+
+> **关键区分（设备使用者必读）**：§13.5.1 的“最小输出指标”是各模块写入 `metrics.csv` 的评估结果，由分析器从原始日志计算；**不能把派生指标当成输入观测列填入 CSV**。§13.5.2 的“真实日志观测列”才是清单 `[values] columns` 与逐帧 CSV 扩展列必须提供的**逐帧原始观测**。例如 A02 的 `ae_settle_time_ms`/`ae_luma_error`/`ae_oscillation_count` 是输出指标，输入必须给逐帧 `ae_control_luma`（code8）；A06 的 `awb_settle_time_ms`/`awb_oscillation_count` 是输出指标，输入只给逐帧 `awb_chroma_error`（code8）序列；A07–A09 也必须给原始查询/马达/窗口统计列而不是输出指标列。仅 A05/S01–S05/I07 等模块的部分输出指标名与其真实逐帧原始观测列同名（仍是逐帧原始值，不是平均值/最终判定）。当前生成器 45 例已按 §13.5.2 真实观测列生成并通过独立 QA 45/45 验证；设备用户应按 §13.5.2 生成，不要拿输出指标冒充观测列。
+
+#### 13.5.1 最小输出指标（模块结果 `isp_eval_trace_result.metrics` → `metrics.csv`）
+
+下表仅冻结各模块**至少应输出**的指标 ID、角色、方向与单位；模块可另加附加/诊断指标（如 I07 额外声明列），但不得减少/改名最小集。无效指标必须带 `invalid_reason`，不得输出假的有效数。
+
+| 族 / token | 最小输出指标 `metric_id`（role；direction；unit） |
+|---|---|
+| I07 `rgbir` | `ir_capability_flag`（target；none；flag）；`ir_illumination_readback_flag`（target；none；flag）；`normal_mode_contamination_flag`（side_effect；lower_is_better；flag）；另可对额外 `[values]` 列输出量化诊断指标 |
+| A01 `ae_stats` | `ae_luma_error`（target；lower_is_better；code8）；`ae_stats_latency_ms`（target；lower_is_better；ms）；`ae_clip_pct`（side_effect；lower_is_better；%） |
+| A02 `ae_control` | `ae_settle_time_ms`（target；lower_is_better；ms）；`ae_luma_error`（target；lower_is_better；code8）；`ae_oscillation_count`（side_effect；lower_is_better；count） |
+| A03 `ae_flicker` | `flicker_band_amplitude`（target；lower_is_better；%）；`flicker_update_latency_ms`（target；lower_is_better；ms）；`underexposure_pct`（side_effect；lower_is_better；%） |
+| A04 `ae_policy` | `backlight_subject_error`（target；lower_is_better；code8）；`strategy_settle_time_ms`（target；lower_is_better；ms）；`highlight_clip_pct`（side_effect；lower_is_better；%） |
+| A05 `awb_stats` | `awb_chroma_error`（target；lower_is_better；code8）；`awb_stats_latency_ms`（target；lower_is_better；ms）；`neutral_cast_error`（side_effect；lower_is_better；code8） |
+| A06 `awb_control` | `awb_settle_time_ms`（target；lower_is_better；ms）；`awb_chroma_error`（target；lower_is_better；code8）；`awb_oscillation_count`（side_effect；lower_is_better；count） |
+| A07 `af_query` | `af_query_latency_ms`（target；lower_is_better；ms）；`af_position_report_error`（target；lower_is_better；steps）；`af_unexpected_move_count`（side_effect；lower_is_better；count） |
+| A08 `af_window` | `af_window_peak_ratio`（target；higher_is_better；ratio）；`af_window_latency_ms`（target；lower_is_better；ms）；`af_window_leak_ratio`（side_effect；lower_is_better；ratio） |
+| A09 `af_search` | `af_focus_time_ms`（target；lower_is_better；ms）；`af_focus_error`（target；lower_is_better；steps）；`af_hunting_count`（side_effect；lower_is_better；count） |
+| S01 `init_gain` | `init_ready_time_ms`（target；lower_is_better；ms）；`version_match_flag`（target；higher_is_better；flag）；`gain_index_match_flag`（target；higher_is_better；flag）；`unexpected_reset_count`（side_effect；lower_is_better；count） |
+| S02 `bypass` | `bypass_readback_confirm_flag`（target；higher_is_better；flag）；`restore_error`（target；lower_is_better；code8）；`restore_latency_ms`（target；lower_is_better；ms）；`bypass_artifact_count`（side_effect；lower_is_better；count） |
+| S03 `iq_load` | `iq_load_confirm_flag`（target；higher_is_better；flag）；`calibration_match_flag`（target；higher_is_better；flag）；`sensitive_target_error`（target；lower_is_better；code8）；`calibration_artifact_count`（side_effect；lower_is_better；count） |
+| S04 `dummy` | `dummy_interface_flag`（target；none；flag；仅诊断/能力标记；无画质副作用指标）；`controlled_ab`/`hardware_evidence` 恒 `unverified`、`side_effect=unmeasured` |
+| S05 `day_night` | `day_night_switch_latency_ms`（target；lower_is_better；ms）；`day_night_state_match_flag`（target；higher_is_better；flag）；`day_night_chatter_count`（side_effect；lower_is_better；count） |
+
+#### 13.5.2 真实日志观测列、独立参考、事件与最小有效序列（按现有模块文档/实现冻结）
+
+下表是设备用户生成日志清单/CSV 的**输入契约**：`[values] columns` 必须逐项提供下列列（名称与单位精确匹配），并在逐帧 CSV 中填**原始逐帧观测值**；单位域同时受模块实现校验。除表中必需列外可追加模块允许的额外观测列（不得替代必需列）。缺列/单位不符/空值/越界/关键缺失字段按“缺证据原因”处理，至少使对应结论 `unverified`/`unmeasured`，绝不判提升。
+
+时间窗口约定：`T = sync_tolerance_ms`；表中 `[a,b]` 均为闭区间（含端点），`[a,b)` 与 `[a,+∞)` 按数学半开/无界区间；事件与帧时间一律为同一场景原点的 `time_ms`，禁止用帧号/行号相同替代时间依据。
+
+| 族 / token | 真实必需观测列（`[values] columns`：unit，域/约束） | 必需独立参考（节名：字段与要求） | 事件、相对时间对齐与最小有效序列 | 典型缺证据/无效原因（前缀） |
+|---|---|---|---|---|
+| I07 `rgbir` | `ir_capability_flag`：flag（0/1）；`ir_illumination_readback_flag`：flag（0/1）；`normal_mode_contamination_flag`：flag（0/1）。三个 flag 列在**同一臂全部有效帧必须一致**（不可前 0 后 1）；**缺列不推导、无文本/设备名回退**（结构化加固）；附加测量列可另声明并按键名量化（如 `ir_leakage`、`color_cast`、`visible_loss`、`noise`，单位随声明） | `reference.hardware_spec`：`present=yes, valid=yes, independent=yes`，`source` 非空，`missing_reason` 空；可选结构化 `value`（有 `value` 时 `unit` 必填；仅 `unit=flag` 时解释为 0/1 能力规格）；`expected`/设备名/来源/场景/配置文本只作追溯元数据，不参与能力或照明判定 | 至少 1 个合法事件；至少各有 1 条 A/B 帧；硬件证据需要存在 `kind=capability` 事件且至少 1 条 B 帧按 `time_ms` 相对该事件对齐（事件时间≠帧号）；`controlled_ab` 恒 `unverified`；最小有效：A/B 各≥1 帧、三 flag 有效且整臂一致、capability 事件+B 对齐帧（硬件确认还需 `provenance=device_record` 且执行证据齐全）；确认仅为日志证据，不验证硬件来源 | `missing_arm_frames`、`missing_value:<flag>`、`unit_mismatch:<col>:expected=flag`、`inconsistent_flag_values:<col>:arm=<A或B>`、`missing_capability_log:no_capability_event`、`capability_event_not_aligned`、`events_not_aligned:no_aligned_b_frame`、`missing_reference:hardware_spec`、`invalid_reference`/`non_independent_reference`/`reference_missing_reason`、`no_ir_capability:ordinary_bayer`、`missing_evidence:<flag>:<reason>`、`missing_fields`/`frame_reference_*`；合成来源 `synthetic_selfcheck_not_hardware_evidence` |
+| A01 `ae_stats` | `ae_stats_reported_luma`：code8，[0,255]；`ae_stats_observed_luma`：code8，[0,255]；`ae_stats_latency_ms`：ms，≥0；`ae_stats_clip_pct`：%，[0,100]。每帧须满足 `abs(reported_luma-observed_luma) <= 4.0 code8`；**输出指标 `ae_luma_error`/`ae_clip_pct` 不是输入列** | `reference.target_luma`：`present/valid/independent=yes`，`source` 非空，`missing_reason` 空，`has_value` 有限且∈[0,255]，`unit=code8` | 取首个 `kind∈{perturbation,stimulus,restore,settle,query,reference}` 且 `arm=both` 的事件；A/B 按 `time_ms` 最近配对（`abs(tA-tB)<=sync_tolerance_ms`），配对时间 `t_pair=(tA+tB)/2`；至少 1 对 post 配对落在 `[event.time_ms, event.time_ms+tol]`；post 配对（`t_pair>=event.time_ms`）至少 **3 对**；最小有效=事件+3 对 post 配对、4 列逐帧有效/一致、参考与帧参考证据齐全、执行证据 OK | `missing_observation_column:ae_stats_reported_luma/ae_stats_observed_luma/ae_stats_latency_ms/ae_stats_clip_pct`、`observation_unit_mismatch`、`missing_reference:target_luma`、`reference_not_present`/`reference_not_valid`/`reference_not_independent`/`reference_missing_reason`、`missing_required_event`、`event_not_aligned`、`short_sequence`、`stats_inconsistent`、`missing_fields`、执行 `missing_execution_evidence`/`execution_evidence_not_effective`/`execution_evidence_contradicted`；`log_format_invalid` |
+| A02 `ae_control` | `ae_control_luma`：code8，[0,255]（逐帧独立主体/区域平均亮度；**不是** `ae_settle_time_ms`/`ae_luma_error`/`ae_oscillation_count` 输出指标） | `reference.target_luma`：同上 `present/valid/independent=yes`、`source`、`missing_reason` 空、`has_value∈[0,255]`、`unit=code8` | 取首个 `kind∈{perturbation,stimulus}` 且 `arm=both` 事件；A/B 最近时间配对；至少 1 对 post 在 `[E,E+T]`；post 配对≥**3 对**；**双臂**均须在 post 配对中达到连续 2 对 `abs(luma-target)<=8.0 code8`（否则 settle 无效/unverified）；最小有效=事件+3 对 post+双臂各连续 2 对达标+参考/帧参考/执行证据齐全 | `missing_observation_column:ae_control_luma`、`unit_mismatch`、`missing_reference:target_luma`、`missing_required_event`、`event_not_aligned`、`short_sequence`、`target_metric_invalid:ae_settle_time_ms:not_settled_within_log:arm_a/arm_b`、`missing_fields`、执行证据原因、`log_format_invalid` |
+| A03 `ae_flicker` | `ae_flicker_band_luma`：code8，[0,255]（每臂 post 均值须≥4.0）；`ae_flicker_stripe_delta`：code8，[0,255]；`ae_flicker_update_latency_ms`：ms，≥0；`ae_flicker_underexposure_pct`：%，[0,100]（**不是** `flicker_band_amplitude`/`flicker_update_latency_ms`/`underexposure_pct` 输出指标） | `reference.flicker_source`：`present/valid/independent=yes`，`source` 非空，`missing_reason` 空，`has_value` 有限且 `>0`，`unit=Hz`，`has_time_ms` 有限且 `abs(ref.time_ms-event.time_ms)<=sync_tolerance_ms` | 取首个 `kind∈{perturbation,stimulus,reference}` 且 `arm=both` 事件；A/B 最近时间配对，post 配对≥**4 对**，至少 1 对在 `[E,E+T]`；首末 post 配对时间跨度 `>= 2.0*1000.0/frequency_hz` ms（至少 2 个频闪周期）；4 列逐帧有效；最小有效=事件+4 对 post 且覆盖≥2 周期、频闪带均值≥4、参考/帧参考/执行证据齐全 | `missing_observation_column:ae_flicker_band_luma/ae_flicker_stripe_delta/ae_flicker_update_latency_ms/ae_flicker_underexposure_pct`、`reference_time_unaligned:flicker_source`、`reference_value_missing`/`reference_unit_mismatch`、`missing_required_event`、`event_not_aligned`、`short_sequence`、`insufficient_illumination_coverage`、`degenerate_flicker_band:arm=...`、`missing_fields`、执行证据原因 |
+| A04 `ae_policy` | `ae_policy_subject_luma`：code8，[0,255]；`ae_policy_highlight_luma`：code8，[0,255]；`ae_policy_highlight_clip_pct`：%，[0,100]（**不是** `backlight_subject_error`/`strategy_settle_time_ms`/`highlight_clip_pct` 输出指标） | `reference.target_luma`：`present/valid/independent=yes`、`source`、`missing_reason` 空、`has_value∈[0,255]`、`unit=code8` | 取首个 `kind∈{perturbation,stimulus}` 且 `arm=both` 事件；A/B 最近时间配对；post 配对≥**3 对**、至少 1 对在 `[E,E+T]`；双臂各连续 2 对 `abs(subject_luma-target)<=8.0`（否则 `not_settled_within_log`）；最小有效=事件+3 对 post+双臂连续达标+参考/帧参考/执行证据齐全 | `missing_observation_column:ae_policy_subject_luma/ae_policy_highlight_luma/ae_policy_highlight_clip_pct`、`unit_mismatch`、`missing_reference:target_luma`、`missing_required_event`、`event_not_aligned`、`short_sequence`、`target_metric_invalid:strategy_settle_time_ms:not_settled_within_log:arm_a/arm_b`、`missing_fields`、执行证据原因 |
+| A05 `awb_stats` | `awb_chroma_error`：code8，有限≥0；`awb_stats_latency_ms`：ms，有限≥0；`neutral_cast_error`：code8，有限≥0。三列均为外部独立逐帧测量；输出指标同名但取 post 窗口均值（仍须给逐帧原始值） | `reference.neutral_target`：`present/valid/independent=yes`、`source` 非空、`missing_reason` 空；若带 `value` 则须单位非空/有限（`kind` 可写 `neutral_target`） | 取首个 `kind∈{perturbation,stimulus}` 且 `arm=both` 事件 E；每臂必须有至少 1 帧 `time_ms∈[E-T,E]`（pre_anchor）和至少 1 帧 `time_ms∈[E,E+T]`（post_anchor）；post 测量窗 `[E,E+5000]`，并在严格晚于 E 的最近 `perturbation/stimulus/restore` 事件前关闭；每臂每指标窗内≥1 帧有效；最小有效=每臂 pre+post 锚各≥1 帧、窗内三列有效、参考/帧参考/执行证据齐全 | `missing_observation_column:<col>`、`observation_unit_mismatch:<col>`、`missing_reference:neutral_target`、`reference_not_present`/`reference_invalid`/`reference_not_independent`/`reference_missing_reason`、`missing_perturbation_event`、`event_not_shared_by_ab`、`event_not_aligned:arm=...:missing_pre_anchor/missing_post_anchor`、`reference_not_confirmed_in_frames`、`reference_missing_in_frames`、`missing_fields`、`execution_evidence_not_complete`、`target_metric_invalid:<id>`、`side_effect_not_measured`、`log_format_invalid` |
+| A06 `awb_control` | **仅** `awb_chroma_error`：code8，有限≥0（逐帧独立色度误差序列）。`awb_settle_time_ms`/`awb_oscillation_count` 是分析器派生输出指标，**不得**作为输入列；即使声明也不会替代 `awb_chroma_error` 或影响判据 | `reference.neutral_target`：`present/valid/independent=yes`、`source` 非空、`missing_reason` 空；若带 `value` 须单位/有限有效 | 取首个 `kind∈{perturbation,stimulus}` 且 `arm=both` 事件 E；每臂 pre_anchor `[E-T,E]`、post_anchor `[E,E+T]` 各≥1 帧；post 窗 `[E,E+5000]`（被下一个严格晚于 E 的 `perturbation/stimulus/restore` 截断）；每臂 post 有效样本总数≥**2** 才可算 settle、≥**3** 才可算 oscillation；settle 取最后一次 `>3.0 code8` 之后首个 `<=3.0 code8` 样本相对 E 的毫秒时间（此后至窗末不得再超限；样本总数<2 无 settle，无候选为 `settle_not_reached`），oscillation 由相邻样本 `abs(Δ)>=0.5 code8` 的方向反转次数推导；最小有效=每臂 pre 锚≥1 帧 + post 窗≥3 个有效样本（settle 需总数≥2 且末尾保持 `<=3.0`；oscillation 需总数≥3）、参考/帧参考/执行证据齐全 | `missing_observation_column:awb_chroma_error`、`observation_unit_mismatch`、`missing_reference:neutral_target`、`reference_*`、`missing_perturbation_event`、`event_not_shared_by_ab`、`event_not_aligned:arm=...:missing_pre_anchor/missing_post_anchor`、`insufficient_post_event_samples_for_settle:arm=<A或B>`、`settle_not_reached:arm=<A或B>`、`insufficient_post_event_samples_for_oscillation:arm=<A或B>`、`side_effect_not_measured`、`missing_fields`、`execution_evidence_not_complete`、`log_format_invalid` |
+| A07 `af_query` | `af_query_request_ms`：ms，≥0；`af_query_response_ms`：ms，≥0（每个对齐查询帧须 `response>=request`，容差 1e-9 ms）；`af_position_reported_steps`：steps；`af_motor_position_steps`：steps（该臂全部帧须有效，用于副作用移动计数）；**不是** `af_query_latency_ms`/`af_position_report_error`/`af_unexpected_move_count` 输出列 | `reference.af_target`：`present/valid/independent=yes`、`source` 非空、`missing_reason` 空、`has_value` 有限、`unit=steps` | 至少一个 `kind=query` 且 arm 适用于 A（`both`/`A`）的事件，以及至少一个适用于 B（`both`/`B`）的事件；每臂至少 1 帧 `abs(frame.time_ms-event.time_ms)<=tol` 与该查询事件对齐；每个对齐查询帧 `abs(motor-ref.value)<=2.0 steps`（否则失锁）；最小有效=查询事件+每臂≥1 对齐查询帧+全部帧马达位置有效+4 列齐全+参考/帧参考/执行证据齐全 | `missing_value_column:af_query_request_ms/af_query_response_ms/af_position_reported_steps/af_motor_position_steps`、`missing_query_event:arm=...`、`unaligned_query_frame`、`invalid_timing:response_before_request`、`not_locked`、`stable_flag_contradicted_by_actual_position`、`missing_reference:af_target`/`reference_value_missing`/`reference_unit_mismatch`、`missing_fields`、`frame_reference_*`、`side_effect_unmeasured`、`log_format_invalid` |
+| A08 `af_window` | `af_window_start_steps`：steps；`af_window_end_steps`：steps；`af_window_in_peak`：ratio；`af_window_total_peak`：ratio；`af_window_out_energy`：ratio；`af_window_total_energy`：ratio。窗口须 `end-start>0`，目标在窗内、A/B 窗一致；统计须 `in_peak>=0`、`total_peak>0`、`in_peak<=total_peak`、`out_energy>=0`、`total_energy>0`、`out_energy<=total_energy`；**不是** `af_window_peak_ratio`/`af_window_latency_ms`/`af_window_leak_ratio` 输出列 | `reference.af_target`：`present/valid/independent=yes`、`source` 非空、`missing_reason` 空、`has_value` 有限、`unit=steps` | 清单必须恰有 **1 个** `kind∈{perturbation,stimulus}` 且 `arm=both` 的共享扰动事件；每臂取 `[E,E+T]` 内最早响应统计行；每臂该行 6 列全部有效；最小有效=唯一扰动事件+每臂≥1 响应行（6 列有效、窗口合法、目标在窗内）+参考/帧参考/执行证据齐全 | `missing_value_column:af_window_start_steps/...`、`missing_reference:af_target`/`reference_value_missing`/`reference_unit_mismatch`、`missing_perturbation_event`、`ambiguous_perturbation_event`、`unaligned_window_row:arm=...`、`wrong_window:...`、`invalid_window_config`、`window_config_mismatch`、`invalid_window_stats`、`missing_fields`、`frame_reference_*`、`side_effect_unmeasured`、`log_format_invalid` |
+| A09 `af_search` | `af_motor_position_steps`：steps（**该臂全部帧**均须有效有限；相位窗用于目标，全部帧用于 hunting 副作用）。**不是** `af_focus_time_ms`/`af_focus_error`/`af_hunting_count` 输出列 | `reference.af_target` 必须 `present/valid/independent=yes`、`source` 非空、`missing_reason` 空；近/远靶目标值按优先级解析：① `expected` 文本含 `near_steps=<n>;far_steps=<n>`（亦接受 `near=<n>;far=<n>`，`,`/空格/大小写不敏感）；② `expected` 仅一键且 reference 自身有 `value`+`unit=steps` 时补另一侧；③ `expected` 不含近/远键时用额外独立参考 `reference.af_target_near` 与 `reference.af_target_far`（各自 `present/valid/independent=yes`、`source`、`missing_reason` 空、`value` 有限、`unit=steps`，仅一额外参考时可用自身 `value` 补另一侧）；近/远值必须有限且互不相同 | **两个独立相位事件**：清单必须恰有 1 个 `kind∈{perturbation,stimulus}`、`arm=both` 且 id（不区分大小写）含 `near` 的事件，以及恰有 1 个同样条件且 id 含 `far` 的事件；id 同时含 `near` 与 `far` 为 `ambiguous_near_far_event`，缺失/多个分别为 `missing_near_far_event`/`ambiguous_near_far_events`，两事件 `time_ms` 差≤1e-9 为 `invalid_timing:near_far_events_same_time`；较早事件定义相位窗 `[early.time_ms, late.time_ms)`，较晚事件定义 `[late.time_ms,+∞)`；每臂每相位≥1 帧，且最早相位帧相对相位事件延迟 `<=sync_tolerance_ms`；相位内按时间顺序要求**最后一段连续锁定** `abs(position-phase_target)<=2.0 steps`（收敛帧=该末段首帧），否则 `not_converged:arm=...:phase=...`；最小有效=2 个不同时刻 near/far 事件+每臂每相位≥1 帧且收敛+全部帧马达位置有效+参考有效 | `missing_value_column:af_motor_position_steps`、`missing_near_far_reference:af_target_near`、`invalid_near_far_reference:expected_partial_near_far_keys/identical_near_far_steps`、`missing_reference:af_target`/`reference_*`、`missing_near_far_event:phase=near/far`、`ambiguous_near_far_events:phase=...`、`ambiguous_near_far_event`、`invalid_timing:near_far_events_same_time`、`missing_phase_frames:arm=...:phase=...`、`unaligned_phase_start:arm=...:phase=...`、`not_converged:arm=...:phase=...`、`missing_motor_readback`、`missing_fields`、`frame_reference_*`、`side_effect_unmeasured:...`、`log_format_invalid` |
+| S01 `init_gain` | `init_ready_time_ms`：ms，≥0；`version_match_flag`：flag（0/1）；`gain_index_match_flag`：flag（0/1）；`unexpected_reset_count`：count（非负整数）。这些同时是输出指标名，但输入必须提供逐帧原始观测值 | `reference.expected_state`：`present/valid/independent=yes`、`source` 非空、`missing_reason` 空；可选 `expected` 文本（版本/增益索引/初始化期望）；若带 `value` 须单位/有限有效 | 事件优先级 `stimulus` > `settle` > `query` > `capability` > `perturbation` > `restore` > `reference`（只取 `arm != none`）；每臂取 `abs(frame.time_ms-event.time_ms)<=sync_tolerance_ms` 的最近帧，须存在 A/B 对齐帧；优先取两臂对齐且 4 列全有效的事件；最小有效=1 个事件+每臂≥1 对齐帧+4 列有效+参考与帧参考/执行证据齐全；`controlled_ab` 恒 `unverified`（`controlled_ab_not_applicable:init_gain_state_only`），只作状态/执行证据 | `missing_reference:expected_state`、`reference_*`、`missing_value_column:<id>`、`unit_mismatch:<id>`、`missing_value:<id>:arm=...`、`invalid_value_domain:<id>:arm=...`、`event_time_not_aligned`、`missing_fields`、`missing_execution_evidence`、`readback_ok_but_not_effective`、`version_mismatch:arm=b`、`gain_index_mismatch:arm=b`、`unexpected_reset_count`、`init_ready_timeout`、`log_format_invalid` |
+| S02 `bypass` | `bypass_readback_confirm_flag`：flag（0/1）；`restore_error`：code8，[0,255]；`restore_latency_ms`：ms，≥0；`bypass_artifact_count`：count（非负整数）。同名输出指标由这些逐帧原值汇总/判定 | `reference.restore_reference`：`present/valid/independent=yes`、`source` 非空、`missing_reason` 空；若带 `value` 须单位/有限有效 | 事件优先级 `restore` > `settle` > `perturbation` > `stimulus` > `query` > `capability` > `reference`（仅 `arm != none`）；每臂取 `abs(frame.time_ms-event.time_ms)<=sync_tolerance_ms` 最近帧，优先两臂对齐且 4 列有效的首事件；最小有效=1 个事件+每臂≥1 对齐行+4 列有效+参考/帧参考/执行证据齐全；旁路/恢复阈值：B bypass 确认=1、恢复延迟≤1000ms、restore_error 变化≥0.5 code8/延迟变化≥1.0ms 才计分；旁路成功本身不算改善 | `missing_reference:restore_reference`、`reference_*`、`missing_value_column:<id>`、`unit_mismatch`、`missing_value`、`invalid_value_domain`、`event_not_aligned`、`missing_fields`、`missing_execution_evidence`、`readback_ok_but_not_effective`、`contradiction:readback_applied_mismatch`、`bypass_readback_not_confirmed:arm_b`、`restore_latency_timeout`、`side_effect_not_measured`、`log_format_invalid` |
+| S03 `iq_load` | `iq_load_confirm_flag`：flag（0/1）；`calibration_match_flag`：flag（0/1）；`sensitive_target_error`：code8，[0,255]；`calibration_artifact_count`：count（非负整数）。输入逐帧原始值，输出由模块汇总/判定 | `reference.calibration_expected`：`present/valid/independent=yes`、`source` 非空、`missing_reason` 空；可选 `expected` 文本（版本/校验和/敏感靶期望）；若带 `value` 须单位/有限有效 | 事件优先级 `stimulus` > `settle` > `query` > `perturbation` > `restore` > `capability` > `reference`（仅 `arm != none`）；每臂取 `abs(frame.time_ms-event.time_ms)<=sync_tolerance_ms` 最近帧；最小有效=1 个事件+每臂≥1 对齐行+4 列有效+参考/帧参考/执行证据齐全；B 加载确认/校验匹配须为 1，`sensitive_target_error` 变化≥0.5 code8 才显著（加载成功本身不判改善） | `missing_reference:calibration_expected`、`reference_*`、`missing_value_column:<id>`、`unit_mismatch`、`missing_value`、`invalid_value_domain`、`event_not_aligned`、`missing_fields`、`missing_execution_evidence`、`readback_ok_but_not_effective`、`iq_load_not_confirmed:arm_b`、`calibration_mismatch:arm_b`、`side_effect_not_measured`、`log_format_invalid` |
+| S04 `dummy` | `dummy_interface_flag`：flag（0/1，仅诊断/能力标记） | 无必需参考；若声明参考须满足通用格式合法性 | 事件优先级 `capability` > `query` > `stimulus` > `settle` > `perturbation` > `restore` > `reference`（仅 `arm != none`）；可按时间窗对齐取最近帧，最小可用观测=每臂≥1 对齐帧且 flag 有效；但无论有效或缺失/格式非法，`controlled_ab` 与 `hardware_evidence` **恒 `unverified`（`capability_only_unverified`）**、`side_effect` 恒 `unmeasured`（`not_applicable:capability_only_no_quality_side_effect`），不产生任何质量收益 | `missing_value_column:dummy_interface_flag`、`unit_mismatch`、`missing_value`、`invalid_value_domain`、`log_format_invalid`；固定 `capability_only_unverified` |
+| S05 `day_night` | `day_night_switch_latency_ms`：ms，≥0；`day_night_state_match_flag`：flag（0/1）；`day_night_chatter_count`：count（非负整数）；输入逐帧原始值 | `reference.day_night_scene`：`present/valid/independent=yes`、`source` 非空、`missing_reason` 空；可选 `expected` 文本（场景转换期望）；若带 `value` 须单位/有限有效 | 事件优先级 `perturbation` > `stimulus` > `restore` > `settle` > `query` > `capability` > `reference`（仅 `arm != none`）；每臂取 `abs(frame.time_ms-event.time_ms)<=sync_tolerance_ms` 最近帧；最小有效=1 个事件+每臂≥1 对齐行+3 列有效+参考/帧参考/执行证据齐全；规则：B `state_match=0` 且 A=1→`worse`；**B=0 且 A=0→`unverified`（`day_night_target_state_not_matched`，两臂都未达目标不算无变化）**；B=1 且 latency>1000ms→`unverified`（`day_night_switch_timeout`）；否则按状态匹配（0/1 变化）+延迟变化≥1.0ms 计分；side_effect chatter B>0→`cost` | `missing_reference:day_night_scene`、`reference_*`、`missing_value_column:<id>`、`unit_mismatch`、`missing_value`、`invalid_value_domain`、`event_not_aligned`、`missing_fields`、`missing_execution_evidence`、`readback_ok_but_not_effective`、`day_night_target_state_lost`、`day_night_target_state_not_matched`、`day_night_switch_timeout`、`side_effect_not_measured`、`log_format_invalid` |
+
+#### 13.5.3 四个重点语义（A09 / A06 / S05 / I07）
+
+- **A09 `af_search` 必须是两相事件**：清单必须同时有独立的 near 相位事件和 far 相位事件（均 `kind∈{perturbation,stimulus}`、`arm=both`，id 分别含 `near`/`far` 且不同时含两者），两事件时间不同；不能用单个 `near_far_target_switch` 事件或把 near/far 写进同一个 id 代替。两事件将时间轴划为两个相位窗：较早事件到较晚事件前为第一相位，较晚事件起为第二相位；每臂两相位都要有帧、最早相位帧延迟≤`sync_tolerance_ms`，相位末尾必须连续锁定在各自目标 `±2.0 steps` 内。近/远靶目标值须按 §13.5.2 优先级提供（推荐用 `reference.af_target_near`/`reference.af_target_far` 两个结构化参考或 `expected=near_steps=<n>;far_steps=<n>`；仅一个 `value` 无法表示两个不同目标）；输入只给 `af_motor_position_steps` 逐帧位置，`af_focus_time_ms`/`af_focus_error`/`af_hunting_count` 由分析器导出。
+- **A06 `awb_control` 必须给逐帧误差序列**：`[values] columns` 只填 `awb_chroma_error`（code8，逐帧独立中性测量误差），分析器自行计算 `awb_settle_time_ms` 和 `awb_oscillation_count`；不要填生成器旧式的 `awb_settle_time_ms`/`awb_oscillation_count` 列，也不要填一个固定最终误差代替时间序列。每臂在换光事件前后锚窗各≥1 帧、事后窗 `[E,E+5000]`（被下一个 `perturbation|stimulus|restore` 截断）内至少 3 个有效样本；settle 取最后一次 `>3.0 code8` 之后首个 `<=3.0 code8` 样本的时间（其后至窗末不得再超限；样本总数需≥2，无候选则 `settle_not_reached:arm=<A|B>`）；振荡由相邻 `|Δ|>=0.5 code8` 的方向反转推导（样本总数需≥3）；`stable`/自报振荡列不参与。
+- **S05 `day_night` 两臂都未达目标不算无变化**：若 A/B 的 `day_night_state_match_flag` 均为 0，必须返回 `controlled_ab=unverified`、原因 `day_night_target_state_not_matched`，不得判 `no_significant_change`；只有目标状态已达成/可比（如 B=1 或 B 优于/劣于 A，且延迟未超 1000ms）后，才按状态匹配变化与延迟变化阈值（≥1.0ms）给出 `improved`/`worse`/`no_significant_change`；B=0 且 A=1 为 `worse`，B 匹配=1 但延迟>1000ms 为 `day_night_switch_timeout` unverified；B 抖动由 `day_night_chatter_count` 独立标 `cost`。
+- **I07 `rgbir` 必须整臂标志一致且只用结构化观测列**：三个契约 flag 列（`ir_capability_flag`、`ir_illumination_readback_flag`、`normal_mode_contamination_flag`）在同一臂的所有有效帧中各自必须为同一 0/1 值；不能在同一个 run 里前段写 0、后段写 1 作为“状态变化”（会触发 `inconsistent_flag_values:<col>:arm=A|B` 使对应指标无效、副作用 `unmeasured`）；要表达不同阶段请拆成独立 run/用例。已移除全部自由文本扫描和缺列回退：三列缺任一即对应指标无效、硬件证据 `unverified`、污染缺列副作用 `unmeasured`；设备名/来源/场景/配置/`expected` 文本不能替代结构化观测或推断 Bayer/RGBIR/IR 照明。`controlled_ab` 恒 `unverified`；合成来源 `hardware_evidence` 恒 `unverified`；即使 `device_record` 也仅为日志声明，不验证硬件来源。
+
+**其余并行职责与目录边界（15 族分析器、`tools/synth_trace` 生成器、`src/trace_io` 与独立 QA `tests/qa_trace` 均已合入）**：
+
+- **解析与 CLI/输出组**：独占 `src/trace_io/**`、`tests/trace_io/**`、`docs/trace_io.md`，目标 `isp_eval_trace_io`，实现 `isp_eval_trace_run_file()`、固定 manifest/CSV 解析、模块库可用性检查（缺库退出 3 不写报告）、15 族 dispatch 和 trace `summary.txt`/`metrics.csv` 输出。可与 15 族并行；不得改 image `run` 行为或旧报告。
+- **AE 组（A01–A04）**：独占 `src/trace_ae_stats/**`、`src/trace_ae_control/**`、`src/trace_ae_flicker/**`、`src/trace_ae_policy/**` 及对应 test/docs；目标 `isp_eval_trace_<token>`。
+- **AWB 组（A05–A06）**：独占 `src/trace_awb_stats/**`、`src/trace_awb_control/**` 及对应 test/docs。
+- **AF 组（A07–A09）**：独占 `src/trace_af_query/**`、`src/trace_af_window/**`、`src/trace_af_search/**` 及对应 test/docs。
+- **S 组（S01–S05）**：独占 `src/trace_init_gain/**`、`src/trace_bypass/**`、`src/trace_iq_load/**`、`src/trace_dummy/**`、`src/trace_day_night/**` 及对应 test/docs。
+- **RGBIR 组（I07）**：独占 `src/trace_rgbir/**` 及对应 test/docs；仅能力/硬件证据，无画质收益。
+- **生成器组**：独占 `tools/synth_trace/**`、`tests/synth_trace/**`、`docs/synth_trace.md`，目标 `isp_eval_synth_trace`；生成显式 `synthetic_selfcheck` 日志/CSV/参考夹具，覆盖正常、副作用、无变化、缺参考/缺失字段/未对齐、DUMMY 能力标记等；不得伪称真实设备记录或预置假改善。
+- **独立 QA 组**：独占 `tests/qa_trace/**`、`docs/qa_trace.md`；已合入，真实 CLI 15 族 45 正例 + 340 负例全部通过，三类结论分离，缺参考/未对齐/`stable` 自证/DUMMY 负例和既有全量测试无回归。
+
+### 13.6 CMake/目录约定与最终验证基线
+
+- 顶层 `ISP_EVAL_TRACE_STREAMS` 冻结 15 个 stream token；自动发现可选 `src/trace_<token>` / `tests/trace_<token>`、`src/trace_io` / `tests/trace_io`、`tools/synth_trace` / `tests/synth_trace`、`tests/qa_trace`。目录不存在时安全跳过，不破坏 image run/旧测试；各组只在自己的目录新增 CMakeLists，不改公共表（CMake 可用性接线由集成层按既有可选 target 模式维护）。
+- CLI 的 `trace` 路由与 `ISP_EVAL_CLI_HAVE_TRACE_IO` 条件编译已启用：`src/trace_io` 目标已链接，`isp_eval trace --manifest <path> --out <dir>` 实际可用，生成 `summary.txt`/`metrics.csv`（无图像 crops）；缺模块库时 runner 诚实报不可用并退出 3、不写报告。
+- 最终 v0.5.0 集成验证：构建零告警，CTest **242/242 通过、0 failed、0 skipped**；15 个 trace 族目标在 CMake 中全部 `enabled` / `ISP_EVAL_TRACE_IO_HAVE_*=1`，15 个 `qa_trace.<token>` 均实际执行而非跳过，`qa_trace.expected_table` 通过。真实 CLI 复核：45 个日志场景（15 族 ×3）全部与冻结矩阵一致、`hardware_evidence` 45/45 为 `unverified`、`controlled_ab` 与 `side_effect` 分列；QA `tests/qa_trace` 实际执行 45 正例 + 340 负例 = 385 次真实 CLI 运行全部通过；旧 77 个图像场景（19+15+16+27）与 161 个旧负例（13+25+29+94）全部通过，既有 25 个图像模块与旧交付物无回归。
+- 真实同源数据接入：图像端由用户提供同源同场景同帧范围的外部 OFF/ON 输出（NV12/PPM；v0.4 九模块按 §12 提供独立目标参考），日志端由用户提供设备日志清单/逐帧 CSV 与独立参考/事件并按 §13.2–§13.5 生成；仓库不包含真实数据集，全部内置样本/QA 均为 `synthetic_selfcheck`。25 个图像模块是输出域文件级评估，15 个日志族是本地日志证据评估，**不是 40 项实机画质或硬件验收**；v0.5.0 已通过集成与独立 QA 验收（242/242），验收范围仅限本仓库文件/日志证据自检。
+
+### 13.7 短示例与最终状态
+
+- `docs/trace_example.ini`、`docs/trace_example_frames.csv`、`docs/trace_example.md` 提供 trace schema 1 的**可生成、按真实逐帧观测列**示例：A02 `ae_control` 使用 `ae_control_luma`（code8），事件为 `light_step@1000ms` 与晚段 `settle_check@1160ms`（各帧事件引用均在 ±`sync_tolerance_ms` 内）；`docs/trace_example.md` 还给出 A06 逐帧 `awb_chroma_error`、A09 双相位 near/far 事件与参考、S05 两臂未达目标不算无变化、I07 整臂结构化 flag 的短片段。
+- 示例使用 `provenance = synthetic_selfcheck`，**只说明格式/观测契约，不是实际设备项目或真机验收证据**。真实 CLI 已验证 `docs/trace_example.ini`：`log_format=valid`、`controlled_ab=improved`（`ae_settle_time_ms 120→40 ms`、`ae_luma_error 11.833→6.667`）、`side_effect=clean`、`hardware_evidence=unverified`（合成来源），3 项指标全部有效。
+- 当前实际可用命令：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean`；`.\build\dev\src\cli\isp_eval.exe --version`（0.5.0）；`.\build\dev\src\cli\isp_eval.exe run --manifest <清单> --out <报告目录>`；`.\build\dev\src\cli\isp_eval.exe trace --manifest docs\trace_example.ini --out build\trace_example_out`；五个生成器 `isp_eval_synth`（19 例）、`isp_eval_synth_detail`（15 例）、`isp_eval_synth_optics`（16 例）、`isp_eval_synth_render`（27 例）、`isp_eval_synth_trace`（45 例）分别用 `--out <目录>` 生成合计 122 个合成自检场景。
+- 所有 trace 样本/报告均仅属本地日志/合成自检：`synthetic_selfcheck` 一律 `hardware_evidence=unverified`；`provenance=device_record` 也只是用户日志声明，不验证硬件/来源真实性；不代表真实 ISP、RAW 内部处理、寄存器/标定或设备闭环收益。
+
+### 13.8 解析与公共 API 表达能力核对（最终状态与保留限制）
+
+**表达能力与已验证结论（对照 `include/isp_eval/trace.h` 公共结构）**：
+
+- **22 核心列与扩展观测列可表达且已验证**：`trace_schema/module` → `isp_eval_trace_document`；第 2–22 列一一对应 `isp_eval_trace_frame` 的 `frame_index/time_ms+time_valid/arm/source/device/scene/config_requested/config_readback/config_applied/effective/readback_ok/stable/event_id/event_kind/event_time_ms+event_time_valid/perturbation/reference_present/reference_valid/reference_independent/reference_missing/missing_fields`；清单 `[event.<id>]`、`[reference.<name>]`、`[values]` 分别映射到 `events[16]`、`references[8]`、`values[16]` 与 `frames[]`。15 族所需扩展列最多 A08 6 列（≤16 上限），全部为有限 `double` + `value_valid[]`，单位由 `[values] units` 声明。
+- **最终 IO 修复已落地**：`[reference.<name>]` 的存储名只剥离一次 `reference.` 前缀为裸名（拒绝空/重复/歧义名），使 A01–A09 与 S/RGBIR 参考均正确消费，并允许模块文档规定的 `[event, next_event)` 相位窗（A09 near/far）；I07 改为纯结构化三列观测（无自由文本扫描、无缺列回退）；生成器 45 例与独立 QA 使用真实原始观测列/双相位/整臂 flag/S05 双匹配。真实 CLI 45/45 正例、340/340 负例与示例均通过；此前各项阻断均已解除，当前 15 族无剩余解析或 API 不可表达阻断。
+
+**保留限制（能力边界，不是待修复阻断）**：
+
+1. **帧级多参考限制**：`isp_eval_trace_frame` 只有一组 `reference_present/valid/independent/reference_missing`；A09 可同时使用主参考 `af_target` 与 `af_target_near`/`af_target_far` 等多个参考，但帧级字段只能表达主参考/总体参考状态，额外参考的 present/valid/independent 在清单级 `references[]` 检查；**无法逐帧分别表达每个参考的缺失状态**。当前 A09 按主参考/总体逐帧状态与清单级 near/far 参考工作；若未来要求逐帧多参考状态，需要扩展 frame 字段或采集约定。
+2. **硬件声明仅为日志证据，不验证来源**：所有模块以 `provenance == "device_record"` 字符串作为进入硬件证据判定的门槛；`provenance`、`source`、`device`、`scene` 是无签名自由文本，公共 API 无设备身份认证、日志签名、链式完整性或物理硬件校验。任何自写日志填 `device_record` 且字段自洽都可能得到 `hardware_evidence=confirmed`，这只证明**日志声明内部一致**，不代表真实设备执行、真实传感器存在、RAW 内部处理、寄存器/标定或设备闭环。`synthetic_selfcheck` 由 runner 强制 `hardware_evidence=unverified`；真实硬件/来源核验需设备桥、签名采集链路或独立审计，超出纯文件 C11 层。
+3. **S04 `dummy` 仅占位**：`dummy_interface_flag` 只作能力/接口标记；`controlled_ab` 与 `hardware_evidence` 恒 `unverified`（格式有效时 `capability_only_unverified`）、`side_effect` 恒 `unmeasured`；不产生任何画质收益，也不验证真实 DUMMY 设备行为或接口实现。
+4. **字段长度与文本编码**：`source/device/scene` 固定 `ISP_EVAL_ID_MAX=128`、`config_*`/`expected` 256、`reference.source`/`paths` 1024、`missing_fields`/`reference_missing` 256 字节；超长字段应按格式错误拒绝或受截断限制。A09 near/far 参考优先推荐两个额外结构化参考（或在 `expected` 保留 `near_steps=...;far_steps=...` 原文），解析器已支持多参考与 `expected` 原文保留。
+5. **验收边界**：25 个图像模块为输出域文件级 OFF/ON 评估，15 个日志族为本地设备日志证据评估，合计 40 族覆盖但**不是 40 项实机画质/硬件验收**；全部内置样本为 `synthetic_selfcheck`，真实同源素材需用户按其采集约定接入；所有报告仅作本地文件/日志自检，不代表真实 ISP、RAW 内部、寄存器/标定或真机画质；v0.5.0 已通过集成与独立 QA 验收（242/242），验收范围仅限本仓库文件/日志证据自检。

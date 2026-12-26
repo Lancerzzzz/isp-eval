@@ -1,0 +1,12 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_trace_ae_control test_trace_ae_control.c)
+target_link_libraries(isp_eval_test_trace_ae_control PRIVATE isp_eval_trace_ae_control isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_trace_ae_control)
+
+add_test(NAME trace_ae_control.positive COMMAND isp_eval_test_trace_ae_control positive)
+add_test(NAME trace_ae_control.negative COMMAND isp_eval_test_trace_ae_control negative)
+add_test(NAME trace_ae_control.boundary COMMAND isp_eval_test_trace_ae_control boundary)
+add_test(NAME trace_ae_control.hardware COMMAND isp_eval_test_trace_ae_control hardware)
