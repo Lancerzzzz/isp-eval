@@ -237,5 +237,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 - 阈值是项目启发式，未经真实数据集标定；后续真机验收若调整阈值，需同步更新本文件。
 - W1 CLI、W2 io 与 W8 报告已按契约联调完成：CLI 打开 A/B 与可选参考源、调用
   `isp_eval_eval_hdr/wdr`，报告与 `metrics.csv` 输出指标 ID/单位（`code`/`ratio`）；合成样本与
-  W10 独立 QA/全量回归已覆盖跨模块与端到端链路（当前 v0.6.0 全量干净构建零告警、CTest 273/273 通过）。
+  W10 独立 QA/全量回归已覆盖跨模块与端到端链路（当前 v0.7.0 全量干净构建零告警、CTest 273/273 通过）。
   模块单测仍使用内存源，不依赖 `isp_eval_io`。

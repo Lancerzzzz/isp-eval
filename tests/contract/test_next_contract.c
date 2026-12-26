@@ -72,7 +72,7 @@ static void test_module_tokens(void)
     isp_eval_module module;
 
     CHECK(ISP_EVAL_CONTRACT_VERSION == 1);
-    CHECK_STR_EQ(ISP_EVAL_VERSION_STRING, "0.6.0");
+    CHECK_STR_EQ(ISP_EVAL_VERSION_STRING, "0.7.0");
     CHECK(ISP_EVAL_MODULE_UNKNOWN == 0);
     CHECK(ISP_EVAL_MODULE_3DNR == 1);
     CHECK(ISP_EVAL_MODULE_DEMOSAIC == 6);

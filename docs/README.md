@@ -10,9 +10,9 @@
 
 | 文档 | 用途 |
 |---|---|
-| [`../README.md`](../README.md) | 项目概览（v0.6.0）、平台与依赖、克隆/干净构建/验证、三条最短可复现命令（run/trace/report）、输出位置、真实输入接入 |
-| [`next.md`](next.md) | v0.6.0 交付状态与覆盖清单（25 图像 + 15 日志族 + 离线 HTML 报告）、能力边界、合成与实机区分、真实数据接入限制 |
-| [`contract.md`](contract.md) | 完整公共契约：图像 schema 1、模块输入约定、报告格式、构建/目标约定、trace schema 1（§13）、v0.6 HTML 报告（§14） |
+| [`../README.md`](../README.md) | 项目概览（v0.7.0）、平台与依赖、克隆/干净构建/验证、三条最短可复现命令（run/trace/report）、输出位置、真实输入接入 |
+| [`next.md`](next.md) | v0.7.0 交付状态与覆盖清单（25 图像 + 15 日志族 + 离线 HTML 报告）及 v0.6.0 历史、能力边界、合成与实机区分、真实数据接入限制 |
+| [`contract.md`](contract.md) | 完整公共契约：图像 schema 1、模块输入约定、报告格式、构建/目标约定、trace schema 1（§13）、v0.6 HTML 报告（§14）、v0.7 兼容说明（§15） |
 | [`trace_example.md`](trace_example.md) | trace v1 短示例说明（A02 `ae_control` 原始逐帧观测列；A06/A09/S05/I07 字段要点） |
 | [`trace_example.ini`](trace_example.ini)、[`trace_example_frames.csv`](trace_example_frames.csv) | 可直接由 CLI 运行的 trace 短示例文件（`synthetic_selfcheck`，非真实设备记录） |
 
@@ -131,5 +131,7 @@
 | [`qa_render.md`](qa_render.md) | v0.4 九模块 27 场景 + 94 负例 QA 记录 |
 | [`qa_trace.md`](qa_trace.md) | v0.5 15 日志族 45 正例 + 340 负例 QA 记录 |
 | [`qa_html.md`](qa_html.md) | v0.6 离线 HTML 报告 77 图像 + 45 日志、缺图/覆盖/转义等负例与浏览器目视复验记录 |
+| [`validation/false-color.md`](validation/false-color.md) | v0.7 `false_color` A 侧来源证据门控有限修复的公开复验：原版误放行、第一方案丢失损害、最终方案对照、分母与残留局限（非新盲测） |
+| [`validation/noise.md`](validation/noise.md) | 降噪 `luma_nr`/`chroma_nr` 验证记录与为何 v0.7.0 未改动：仅色度降级、亮度试验、二次色度证据试验的实测、放弃理由与用户注意事项 |
 | [`contract.md`](contract.md) §7 | 构建目标、目录挂载与告警约定 |
 | [`next.md`](next.md) | 覆盖清单、版本信息与真实数据接入边界 |

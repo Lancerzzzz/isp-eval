@@ -56,8 +56,8 @@ void isp_eval_cli_usage(FILE *stream, const char *prog);
 
 /*
  * Build the evaluator_version string recorded in reports:
- * "isp-eval 0.6.0+git.<commit>" when a commit was injected at configure time,
- * otherwise "isp-eval 0.6.0".
+ * "isp-eval 0.7.0+git.<commit>" when a commit was injected at configure time,
+ * otherwise "isp-eval 0.7.0".
  */
 void isp_eval_cli_evaluator_version(char *out, size_t out_size);
 

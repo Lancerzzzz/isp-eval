@@ -47,7 +47,7 @@ Pop-Location
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 ```
 
-当时 v0.3 阶段实测（历史记录；当前 v0.6.0 全量 CTest 273/273 通过）：GCC 8.1.0 编译工具与测试 **零告警**；`isp_eval_test_synth_optics` 自测 **4,035 checks / 0 failures**；`--verify` **1,328 checks / 0 failures**；`synth_optics.*` CTest **10/10 通过**，当时全量 CTest **116/116 通过**。生成物 **16 用例 / 48 文件 / 314,276 字节**（媒体 294,912 + 清单 19,364），两次生成逐文件逐字节一致。产品 CLI 实跑 OBC 四例返回：`synthetic_obc` → `improved/clean`；`synthetic_obc_sidefx` → `improved_with_cost/cost`（`shadow_detail_loss(13.4% A=0.88 B=0.76)`）；`synthetic_obc_nochange` → `no_significant_change/clean`；`synthetic_obc_crushed` → `worse/cost`（`shadow_clip(0.0%->100.0%, +100.0 pp); shadow_detail_loss(100.0% A=0.88 B=0.00)`）。
+当时 v0.3 阶段实测（历史记录；当前 v0.7.0 全量 CTest 273/273 通过）：GCC 8.1.0 编译工具与测试 **零告警**；`isp_eval_test_synth_optics` 自测 **4,035 checks / 0 failures**；`--verify` **1,328 checks / 0 failures**；`synth_optics.*` CTest **10/10 通过**，当时全量 CTest **116/116 通过**。生成物 **16 用例 / 48 文件 / 314,276 字节**（媒体 294,912 + 清单 19,364），两次生成逐文件逐字节一致。产品 CLI 实跑 OBC 四例返回：`synthetic_obc` → `improved/clean`；`synthetic_obc_sidefx` → `improved_with_cost/cost`（`shadow_detail_loss(13.4% A=0.88 B=0.76)`）；`synthetic_obc_nochange` → `no_significant_change/clean`；`synthetic_obc_crushed` → `worse/cost`（`shadow_clip(0.0%->100.0%, +100.0 pp); shadow_detail_loss(100.0% A=0.88 B=0.00)`）。
 
 ### 2.3 输出安全与可重现性
 
@@ -174,7 +174,7 @@ LSC 四角精确布局（与 ALSC 一致）：`center` (40,26,16,12)、`corner_t
 | `synth_optics.cli_help` | `--help` 输出用法并退出 0 |
 | `synth_optics.cli_version` | `--version` 输出 `0.3.0` 并退出 0 |
 
-独立像素检查使用自有的 NV12 读取、均值/方差/std/最小最大/水平垂直梯度/唯一电平计数/色度统计（L1、均值 U/V、范围、非中性计数）、自有限幅 BT.709 RGB 转换与 spread/max/截断统计，以及独立实现的暗阶边邻域差 RMS 与 `Y<=16` 截黑占比，**不复用生成器内部函数或常量**；所有预期值/阈值固定写在测试中（如 `obc` 黑位 40→18；正例/不变 guard 四阶保留；`sidefx` 仅 384 像素改动、clip 0%、detail RMS 0.877527→0.759961、损失 0.117566 / 13.3975% 位于成本带且避开严重守卫；`crushed` 原数据 1536 像素改动、clip 100%、detail 0、`mean|off-on|=10.0`；`lsc` 角偏差 26.6667%→0、sidefx cast 12 且 max RGB 181<240/0 截断；`crosstalk` 迷宫 306/287/1711 与顶行交替 88/168、纹理 4 电平各 288 与模糊后 std 20.509/水平梯度 13.565/absdiff 22.6771；`false_color` 网纹 40/192 各 1152、假彩 L1 32→0、彩条 L1 81→0 且 max RGB 234；`pfc` 紫边 4px/192 像素/L1 4.8333→0、紫物体 96/120 各 576/L1 92→0 且 max RGB 221）。当时 v0.3 阶段实测：`synth_optics.selfcheck` **4,035 checks, 0 failures**；`--verify` **1,328 checks, 0 failures**；`synth_optics.*` CTest **10/10**、当时全量 CTest **116/116** 通过（历史记录；当前 v0.6.0 全量 CTest 273/273 通过）。本地生成前后哈希对比确认其余 14 例共 42 个文件逐字节不变，`synthetic_obc_sidefx` 仅自身媒体按新局部损失更新，旧媒体原样进入 `synthetic_obc_crushed`。
+独立像素检查使用自有的 NV12 读取、均值/方差/std/最小最大/水平垂直梯度/唯一电平计数/色度统计（L1、均值 U/V、范围、非中性计数）、自有限幅 BT.709 RGB 转换与 spread/max/截断统计，以及独立实现的暗阶边邻域差 RMS 与 `Y<=16` 截黑占比，**不复用生成器内部函数或常量**；所有预期值/阈值固定写在测试中（如 `obc` 黑位 40→18；正例/不变 guard 四阶保留；`sidefx` 仅 384 像素改动、clip 0%、detail RMS 0.877527→0.759961、损失 0.117566 / 13.3975% 位于成本带且避开严重守卫；`crushed` 原数据 1536 像素改动、clip 100%、detail 0、`mean|off-on|=10.0`；`lsc` 角偏差 26.6667%→0、sidefx cast 12 且 max RGB 181<240/0 截断；`crosstalk` 迷宫 306/287/1711 与顶行交替 88/168、纹理 4 电平各 288 与模糊后 std 20.509/水平梯度 13.565/absdiff 22.6771；`false_color` 网纹 40/192 各 1152、假彩 L1 32→0、彩条 L1 81→0 且 max RGB 234；`pfc` 紫边 4px/192 像素/L1 4.8333→0、紫物体 96/120 各 576/L1 92→0 且 max RGB 221）。当时 v0.3 阶段实测：`synth_optics.selfcheck` **4,035 checks, 0 failures**；`--verify` **1,328 checks, 0 failures**；`synth_optics.*` CTest **10/10**、当时全量 CTest **116/116** 通过（历史记录；当前 v0.7.0 全量 CTest 273/273 通过）。本地生成前后哈希对比确认其余 14 例共 42 个文件逐字节不变，`synthetic_obc_sidefx` 仅自身媒体按新局部损失更新，旧媒体原样进入 `synthetic_obc_crushed`。
 
 测试临时输出全部位于构建目录测试自身命名目录（`optics_a`、`optics_b`、`optics_nested`、`optics_guard_*` 等）内，运行前清理，不写项目外。
 
@@ -182,7 +182,7 @@ LSC 四角精确布局（与 ALSC 一致）：`center` (40,26,16,12)、`corner_t
 
 - **纯合成解析样本**：场景为解析暗场/平场/迷宫网纹/棋盘/彩条/阶跃，不模拟真实传感器噪声、CFA、镜头 PSF、坏点、局部色调映射或真实 ISP；不可当作真实图像质量验收数据。副作用例采用“局部暗阶压缩（`obc_sidefx`）/全黑截断（`obc_crushed`）/四角色偏/3×3 模糊/全去色”等可测代价表达，用于验证求值器能否区分轻度代价与严重反例，阈值的合理性由各模块求值器文档独立定义。
 - **当前集成与验证状态（v0.5.0）**：
-  1. 顶层 `CMakeLists.txt` 已自动发现 `tools/synth_optics`、`tests/synth_optics`，公共模块枚举/token/CLI 调度与 `obc`、`lsc`、`crosstalk`、`false_color`、`pfc` 五个求值器及各自测试均已合入；当前 v0.6.0 全量干净构建零告警、CTest **273/273 通过、0 skipped**（v0.3 阶段 116/116 为历史记录）。
+  1. 顶层 `CMakeLists.txt` 已自动发现 `tools/synth_optics`、`tests/synth_optics`，公共模块枚举/token/CLI 调度与 `obc`、`lsc`、`crosstalk`、`false_color`、`pfc` 五个求值器及各自测试均已合入；当前 v0.7.0 全量干净构建零告警、CTest **273/273 通过、0 skipped**（v0.3 阶段 116/116 为历史记录）。
   2. 实际 CLI 回放：`obc` 四例（正例/局部损失 `sidefx`/无变化/`crushed`）分别返回 `improved/clean`、`improved_with_cost/cost`、`no_significant_change/clean`、`worse/cost`；`lsc` 与 `crosstalk` 各三例分别返回 `improved/clean`、`improved_with_cost/cost`、`no_significant_change/clean`；`false_color` 与 `pfc` 各三例现也分别返回 `improved/clean`、`improved_with_cost/cost`、`no_significant_change/clean`，全部与预期一致。
   3. **历史只读诊断（已关闭，保留结论）**：v0.3 早期 `false_color` 与 `pfc` 各三例曾因 2×2 亮度块边界几何与色度支撑问题返回 `unverified`/`scene_not_triggered:insufficient_*`，等待分析器交叉核实；后续求值器边缘几何与色度支撑已修复，当前两族 6 例均按预期返回 `improved`/`improved_with_cost`/`no_significant_change` 及对应 `clean`/`cost` 副作用，旧诊断不再作为当前状态。
   4. `lsc` 按与 ALSC 一致的约定使用 5 个 `primary`（`center`、`corner_tl`、`corner_tr`、`corner_bl`、`corner_br`，无独立 `guard`）；LSC 求值器复用这 5 个区域做目标与保护检查，额外 `guard` 非必需且不参与计分（参考 `docs/lsc.md` 与 `docs/contract.md` §3/§11）。当前 `synthetic_lsc`、`synthetic_lsc_sidefx`、`synthetic_lsc_nochange` 分别返回 `improved/clean`、`improved_with_cost/cost`、`no_significant_change/clean`。

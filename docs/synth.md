@@ -232,7 +232,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1
 
 ## 7. 已知限制与当前验证状态
 
-- **当前集成现状（v0.6.0）**：W1 CLI、W2 io、W3–W8 图像模块、W9 生成器与 W10 独立 QA 均已合入；当前 v0.6.0 全量干净构建零告警、CTest 273/273 通过、0 skipped。`tests/synth` 仍保持纯 C11、只编译生成器源码（不链接 `isp_eval_io`/模块库）以独立验证样本。**当前实测**：真实 CLI 回放 19/19 用例退出 0 且 verdict 与清单预期一致（含 `synthetic_3dnr_ghost` 为 `improved_with_cost`/`cost`）；`synthetic_selfcheck` 的 `data_note` 与报告冻结行已由全量测试覆盖，历史待办（W10 QA 合入、W3 复核 ghost）已关闭。
+- **当前集成现状（v0.7.0）**：W1 CLI、W2 io、W3–W8 图像模块、W9 生成器与 W10 独立 QA 均已合入；当前 v0.7.0 全量干净构建零告警、CTest 273/273 通过、0 skipped。`tests/synth` 仍保持纯 C11、只编译生成器源码（不链接 `isp_eval_io`/模块库）以独立验证样本。**当前实测**：真实 CLI 回放 19/19 用例退出 0 且 verdict 与清单预期一致（含 `synthetic_3dnr_ghost` 为 `improved_with_cost`/`cost`）；`synthetic_selfcheck` 的 `data_note` 与报告冻结行已由全量测试覆盖，历史待办（W10 QA 合入、W3 复核 ghost）已关闭。
 - 若后续模块阈值/指标实现使某个反例结论与上表不同，先确认模块是否读取了对应 guard/ROI（`moving`、`halo`、`fine_lines`、ALSC 四角/中心、CCM 中性行/裁切、HDR/WDR dark 噪声与 halo），再决定调整模块阈值或样本强度，不得以分析器结果反向改写样本真值定义，也不得通过改预期结论或删除负例来凑通过率。
 - 这些用例仅为工具自检，不验证真实 ISP、真实 RAW/传感器、真实图像质量或绝对色准；输出报告必须保留 `provenance = synthetic_selfcheck` 与冻结 `data_note`，不得表述为真机效果。
 - 合成场景为解析简化模型：无真实镜头/传感器噪声、无 CFA 插值管线、无多曝光 RAW 融合、无运动模糊/光学 PSF；后续如需更接近真实的场景应作为单独数据集引入，不能冒充本自检真值。

@@ -99,9 +99,9 @@ static void test_module_tokens(void)
     size_t i;
     isp_eval_module module;
 
-    /* Frozen contract/schema and old enum values stay intact; current product version is 0.6.0. */
+    /* Frozen contract/schema and old enum values stay intact; current product version is 0.7.0. */
     CHECK(ISP_EVAL_CONTRACT_VERSION == 1);
-    CHECK_STR_EQ(ISP_EVAL_VERSION_STRING, "0.6.0");
+    CHECK_STR_EQ(ISP_EVAL_VERSION_STRING, "0.7.0");
     CHECK(ISP_EVAL_MODULE_UNKNOWN == 0);
     CHECK(ISP_EVAL_MODULE_3DNR == 1);
     CHECK(ISP_EVAL_MODULE_DEMOSAIC == 6);

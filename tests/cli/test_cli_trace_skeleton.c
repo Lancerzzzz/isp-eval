@@ -132,7 +132,7 @@ int main(int argc, char **argv)
     CHECK(strstr(out, "trace --manifest") != NULL);
     code = run_cli(exe, "--version", out, sizeof(out), err, sizeof(err));
     CHECK(code == 0);
-    CHECK(strstr(out, "isp-eval 0.6.0") != NULL);
+    CHECK(strstr(out, "isp-eval 0.7.0") != NULL);
 
     check_usage_error(exe, "trace", "missing required option");
     check_usage_error(exe, "trace --manifest trace_example.ini", "missing required option");

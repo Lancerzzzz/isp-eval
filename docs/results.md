@@ -1,6 +1,6 @@
-# 结果解读指南：图像 `run`、日志 `trace` 与离线 HTML `report`（v0.6.0）
+# 结果解读指南：图像 `run`、日志 `trace` 与离线 HTML `report`（v0.7.0）
 
-本文说明 `isp_eval run`（图像）、`isp_eval trace`（日志）与 `isp_eval report`（离线 HTML，v0.6.0 新增）的输出怎么读、相同/有代价/未验证/变差怎么处理、方向与增量的含义、退出码与“失败无报告”和“未验证有报告”的区别、CSV 与 PPM 局部图怎么用、HTML 视觉报告如何从旧输出生成与分享前审查，以及图像 `verdict` 与日志三轴结论不要混用。如何准备输入与复用 manifest 见 [`image-input.md`](image-input.md)（图像）与 [`trace-input.md`](trace-input.md)（日志）；字段契约见 [`contract.md`](contract.md)（§14 为 HTML 报告）与 [`report.md`](report.md) / [`trace_io.md`](trace_io.md) / [`html_report.md`](html_report.md)。
+本文说明 `isp_eval run`（图像）、`isp_eval trace`（日志）与 `isp_eval report`（离线 HTML，v0.6.0 新增；当前产品版本 v0.7.0）的输出怎么读、相同/有代价/未验证/变差怎么处理、方向与增量的含义、退出码与“失败无报告”和“未验证有报告”的区别、CSV 与 PPM 局部图怎么用、HTML 视觉报告如何从旧输出生成与分享前审查，以及图像 `verdict` 与日志三轴结论不要混用。如何准备输入与复用 manifest 见 [`image-input.md`](image-input.md)（图像）与 [`trace-input.md`](trace-input.md)（日志）；字段契约见 [`contract.md`](contract.md)（§14 为 HTML 报告、§15 为 v0.7 伪彩兼容说明）与 [`report.md`](report.md) / [`trace_io.md`](trace_io.md) / [`html_report.md`](html_report.md)。
 
 > **边界**：三条命令都只做本地文件级处理。图像 `run` 比较外部 ISP/处理链已导出的同源 OFF/ON 输出（NV12/PPM）与独立目标参考，**不读 RAW、不把 RAW 直接跑进厂商 ISP、不驱动设备、不认证 RAW 内部/寄存器/标定或真机画质**；日志 `trace` 只做本地日志/逐帧 CSV 证据评估，不验证设备身份、来源、传感器或真实硬件执行；`report` 只把现有报告目录呈现为离线 HTML，不读取原图/清单、不重算分数、不驱动 ISP。`provenance` 是声明而非验证；`synthetic_selfcheck` 报告明确不代表真机或硬件验收。
 
@@ -283,7 +283,7 @@ isp_eval report --input <现有 run/trace 报告目录> --out <新HTML文件>
 
 ## 8. 实测复验摘要（干净临时目录）
 
-- 干净构建与 CTest：零告警，**273/273 通过、0 skipped**（v0.5.0 既有 242 项 + v0.6 HTML 报告/解析/嵌图/独立 QA 31 项）。
+- 干净构建与 CTest：零告警，**273/273 通过、0 skipped**（v0.5.0 既有 242 项 + v0.6 HTML 报告/解析/嵌图/独立 QA 31 项）；v0.7.0 保留全部 273 项并通过 `false_color.analysis` 874 项检查。
 - 在已忽略临时目录生成 77 个合成图像案例并逐例运行：77/77 退出 0、无 `crop_error`；结论计数与文档冻结预期一致（`improved` 25、`no_significant_change` 25、`improved_with_cost` 24、`worse` 2、`unverified` 1）。其中正例 `synthetic_color_transform`、有代价例 `synthetic_color_transform_sidefx`、无变化例 `synthetic_color_transform_nochange`、饱和守卫 `synthetic_alsc_overcorr_saturated`、变差例 `synthetic_obc_crushed` 的摘录均来自上述实跑输出（仅省略构建提交号）。
 - 负向路径实测：缺 guard / `switch_confirmed=no` / `ref.full_color valid=no` 均退出 0、写出 `unverified` 报告并保留剩余 ROI 局部图；ROI 越界时退出 0、写出混合 `crop` 与 `crop_error`；A/B `matrix` 不一致时退出 0、`unverified` 且全局 `crop_error`；截断媒体、缺清单、父目录不存在、`--crop-frame` 越界均退出 3 且不创建报告；缺 `--out`/未知选项退出 2。
 - `trace` 示例 `docs/trace_example.ini` 实跑退出 0：`log_format=valid`、`controlled_ab=improved`、`side_effect=clean`、`hardware_evidence=unverified`（`synthetic_selfcheck_hardware_evidence_unverified`），3 项指标有效。

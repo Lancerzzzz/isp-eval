@@ -1,4 +1,4 @@
-# isp-eval 0.6.0
+# isp-eval 0.7.0
 
 轻量、文件版的 ISP 模块 A/B 效果对比、设备日志证据评估与离线视觉报告套件（纯 C11 + CMake/CTest，零第三方运行时依赖）。
 
@@ -8,7 +8,7 @@
 - `trace`（trace schema 1）：读取本地设备日志清单、固定 22 核心列逐帧 CSV、`[values]` 声明的真实逐帧原始观测列、独立参考与场景事件，覆盖 **15 个设备/日志族**，只做本地日志证据与受控参考评估。
 - `report`（v0.6.0 新增）：读取现有 `run`/`trace` 报告目录（`summary.txt`、`metrics.csv` 与 `crops/` 引用），生成单文件离线 HTML 视觉报告；不读取原图/原始媒体/清单、不重算指标、不改变判定、不驱动 ISP。
 
-当前版本：`0.6.0`（`ISP_EVAL_VERSION_STRING = "0.6.0"`），`ISP_EVAL_CONTRACT_VERSION = 1`，图像清单 schema `1`，trace schema `1`。v0.5.0 的输入/报告格式与判定规则完全兼容，v0.6.0 只新增离线报告呈现、`report` 子命令及相应测试/文档/数据集元数据索引。
+当前版本：`0.7.0`（`ISP_EVAL_VERSION_STRING = "0.7.0"`），`ISP_EVAL_CONTRACT_VERSION = 1`，图像清单 schema `1`，trace schema `1`。版本关系：v0.5.0 的输入/报告格式与判定规则完全兼容；v0.6.0 新增离线报告呈现、`report` 子命令及相应测试/文档/数据集元数据索引；**v0.7.0 只新增 `false_color` 的 A 侧假彩色度来源证据门控有限修复**（来源不明时只抑制目标改善声明，保留全部已测指标与已知 guard 副作用），不改变其他模块判定、报告格式、指标/门限或运行依赖。
 
 ## 能做什么、不能做什么
 
@@ -67,11 +67,11 @@ isp_eval report --input=<现有报告目录> --out=<新HTML文件>
 
 ## 支持的平台与实际依赖
 
-- **已验证的构建环境**：Windows PowerShell 5.1+（`scripts/build.ps1`）+ CMake ≥ 3.16（含 CTest）+ C11 编译器（脚本默认查找 MinGW-w64 GCC）+ Ninja 或 MinGW Makefiles。当前 v0.6.0 在 CMake/Ninja + MinGW-w64 GCC 8.1.0 下干净构建零告警，CTest **273/273 通过、0 failed、0 skipped**（包含既有 242 项、HTML 报告/解析/图像/CLI 与独立 QA 套件）。
+- **已验证的构建环境**：Windows PowerShell 5.1+（`scripts/build.ps1`）+ CMake ≥ 3.16（含 CTest）+ C11 编译器（脚本默认查找 MinGW-w64 GCC）+ Ninja 或 MinGW Makefiles。当前 v0.7.0 在 CMake/Ninja + MinGW-w64 GCC 8.1.0 下干净构建零告警，CTest **273/273 通过、0 failed、0 skipped**（包含既有 242 项、HTML 报告/解析/图像/CLI 与独立 QA 套件）；`false_color.analysis` 含 874 项检查。
 - **运行依赖**：仅标准 C 运行时，零第三方运行时依赖；MinGW 构建静态链接（`-static`）。可选 Git 仅用于克隆及生成版本串 `+git.<commit>`，不参与运行。
 - **脚本不会安装或下载工具**：`scripts/build.ps1` 只在本进程内设置 PATH/TMP，构建与测试产物全部写入项目内 `build/`（已 gitignore），不修改全局配置。脚本会在 PATH 与常见安装位置查找工具；若工具不在 PATH 或未被自动找到，可在运行脚本前设置环境变量 `ISP_EVAL_CMAKE`（指向 `cmake.exe`）和 `ISP_EVAL_CC`（指向 `gcc.exe`），或用下面的手动 CMake 命令并填入工具的实际完整路径。
 - **其他平台**：源码包含 `_WIN32` / POSIX 条件分支，`CMakeLists.txt` 使用标准 CMake；但仓库自带构建脚本仅适用于 Windows PowerShell，非 Windows 平台未在本基线验证。若在其它平台手动用 CMake 构建，请自行确认编译器与 C11 支持；文档中的命令示例以已实测的 Windows 路径为准。
-- **源码构建路径 vs Windows 便携包**：本仓库只提供源代码，不随附预编译的 Windows 便携包，也不依赖 GitHub Release 资产或厂商 SDK。本文所有可执行文件路径均为源码树经 `scripts\build.ps1` 构建后的 `.\build\dev\...` 路径（例如 `.\build\dev\src\cli\isp_eval.exe`）；若你自行把构建产物打包成便携目录，请以该目录中的实际文件布局为准，不要套用示例中的 `build\dev\...` 路径。
+- **源码构建路径 vs Windows 便携包**：本仓库只提供源代码，不随附预编译的 Windows 便携包，也不依赖 GitHub Release 资产或厂商 SDK。本文所有可执行文件路径均为源码树经 `scripts\build.ps1` 构建后的 `.\build\dev\...` 路径（例如 `.\build\dev\src\cli\isp_eval.exe`）；若你自行把构建产物打包成便携目录，请以该目录中的实际文件布局为准，不要套用示例中的 `build\dev\...` 路径。项目维护者另行分发的 Windows x64 便携包只含编译产物、示例与说明，不含外部数据，也不改变本仓库的源码定位与运行依赖。
 
 ## 从公开仓 main 克隆、干净构建与验证
 
@@ -95,7 +95,7 @@ ctest --test-dir build/dev --output-on-failure
 ```
 
   没有 Ninja 时可将生成器改为 `-G "MinGW Makefiles"`。若 `cmake`/`ctest`/`gcc`/`ninja` 不在 PATH 中，请改用实际可执行文件的完整路径；仓库初始状态不包含任何已生成样本，必须先运行生成器再执行 `run`/`trace`。
-- 构建后核对版本与帮助（期望退出码 0；版本在 Git 工作区中形如 `isp-eval 0.6.0+git.<commit> (contract 1)`，从无 Git 信息的源码副本构建时省略 `+git.<commit>`）：
+- 构建后核对版本与帮助（期望退出码 0；版本在 Git 工作区中形如 `isp-eval 0.7.0+git.<commit> (contract 1)`，从无 Git 信息的源码副本构建时省略 `+git.<commit>`）：
 
 ```powershell
 .\build\dev\src\cli\isp_eval.exe --version
@@ -183,7 +183,7 @@ Get-Content build\image_example_out\summary.txt
 ## 文档导航与目录结构
 
 - 按**任务/模块**组织的完整文档导航：[`docs/README.md`](docs/README.md)（含 25 个图像模块、15 个日志族、离线 HTML 报告、生成器、输入/结果、数据集元数据与 QA 记录链接）。
-- 必读入口：[`docs/next.md`](docs/next.md)（覆盖清单与能力边界）、[`docs/contract.md`](docs/contract.md)（完整契约）、[`docs/html_report.md`](docs/html_report.md)（离线 HTML 报告）、[`docs/qa_html.md`](docs/qa_html.md)（独立 HTML QA）、[`docs/trace_example.md`](docs/trace_example.md)（trace 短示例）、[`docs/datasets/README.md`](docs/datasets/README.md)（外部数据集元数据索引）、[`samples/README.md`](samples/README.md)（合成样本说明）。
+- 必读入口：[`docs/next.md`](docs/next.md)（覆盖清单与能力边界）、[`docs/contract.md`](docs/contract.md)（完整契约）、[`docs/html_report.md`](docs/html_report.md)（离线 HTML 报告）、[`docs/qa_html.md`](docs/qa_html.md)（独立 HTML QA）、[`docs/validation/false-color.md`](docs/validation/false-color.md)（v0.7 伪彩有限修复复验记录）、[`docs/validation/noise.md`](docs/validation/noise.md)（降噪验证记录与未改动说明）、[`docs/trace_example.md`](docs/trace_example.md)（trace 短示例）、[`docs/datasets/README.md`](docs/datasets/README.md)（外部数据集元数据索引）、[`samples/README.md`](samples/README.md)（合成样本说明）。
 - **外部数据集元数据**：[`docs/datasets/`](docs/datasets/README.md) 与 [`datasets/catalog/`](datasets/catalog/samples.csv) 只包含公开来源、许可与校验元数据/CSV，**不包含也不下载任何第三方媒体**；所有原始媒体与派生样本均不入库。元数据中的 ISO 配对、立体左右目或曝光组**不是同源 ISP OFF/ON 开关对**，不能直接作为 `isp_eval run` 的 A/B 臂；数据许可边界以各分域文档为准，不构成法律意见。这些文档不改变工具运行依赖或判据。
 
 ```text

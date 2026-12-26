@@ -14,7 +14,7 @@ RAW 内部去雾算法、寄存器、模型或标定；所有“去雾效果”�
 
 当前集成状态：公共层（`include/isp_eval/analysis.h` 的 `isp_eval_eval_dehaze` 原型、`types.h` 的
 `ISP_EVAL_MODULE_DEHAZE = 24` 与 `dehaze` token 映射、顶层 `ISP_EVAL_MODULE_STREAMS`、CLI 模块表）与
-v0.4 九模块实现、27 例目标参考生成器、独立 QA 均已合入；当前 v0.6.0 全量干净构建零告警、CTest 273/273 通过、0 skipped。
+v0.4 九模块实现、27 例目标参考生成器、独立 QA 均已合入；当前 v0.7.0 全量干净构建零告警、CTest 273/273 通过、0 skipped。
 本模块实现在 `src/dehaze/**`，由顶层与 CLI 自动发现并启用，无需修改公共头、顶层 CMake、`src/core`、`src/cli`
 或任何既有模块；局部裁剪构建若缺少可选模块库，CLI 仍按契约明确报不可用并退出 3、不写报告。
 
