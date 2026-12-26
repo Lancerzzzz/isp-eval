@@ -128,6 +128,7 @@ metric: obc_shadow_detail_gradient | ... | role=side_effect | direction=higher_i
 - 必需 ROI/参考或证据缺失：`missing_roi:<name>`、`roi_role_invalid:<name>:...`、`missing_reference:<kind>`、`invalid_reference:<kind>:<reason>`、`degenerate_reference:...`、`reference_equals_input:...`、`scene_not_triggered:...`（如 `dehaze` 的 A 主区与目标逐像素相同或四项误差均 `<=0.25 code8` 时返回 `scene_not_triggered:arm_a_matches_target_reference`）、`no_valid_edges`、`no_motion_evidence`、`no_texture_evidence`、`no_chroma_guard_evidence`、`no_defect_trigger`、`no_impulse_trigger`、`no_measurable_drift`、`insufficient_*` 等。
 - 反误判/饱和守卫：`saturated_roi:<name>:<arm>`、`near_black_roi:...`、`black_roi_not_dark:...`、`anti_misjudgment:...`（如压暗、冻结、对比膨胀、UV 互换、状态权衡）、`no_defect_trigger` 等；这类是特意拒绝“看起来变好但不可信”的结果，不要通过改阈值或改样本硬凑改善。
 - 副作用未测：`side_effect_not_measured` / `missing_roi:guard` / guard 无有效纹理、色度、彩边等证据。目标改善时若副作用未测，最终必为 `unverified`。
+- `false_color` 来源不明：`scene_not_triggered:ambiguous_primary_chroma`（A 侧假彩色度来源证据不足，保守不声称目标改善）。此时 9 项指标与 `side_effect`（`clean`/`cost`/`unmeasured` 及已测 guard 损失明细）仍完整保留，应结合 `verdict`、`side_effect_note` 与指标值一起读；它是“未验证”，不是 clean improved，也不是输入失败。
 
 补充读取规则：
 

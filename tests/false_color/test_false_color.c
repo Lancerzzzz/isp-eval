@@ -583,6 +583,112 @@ static void paint_color_detail_rect(mem_source *s, uint32_t frame, uint32_t rx, 
     }
 }
 
+static void roi_complete_cell_range(uint32_t rx, uint32_t ry, uint32_t rw, uint32_t rh, uint32_t *cx0, uint32_t *cy0,
+                                    uint32_t *cw, uint32_t *ch)
+{
+    uint32_t cx_min = (rx + 1u) / 2u;
+    uint32_t cx_max = (rx + rw - 2u) / 2u;
+    uint32_t cy_min = (ry + 1u) / 2u;
+    uint32_t cy_max = (ry + rh - 2u) / 2u;
+
+    *cx0 = cx_min;
+    *cy0 = cy_min;
+    *cw = cx_max - cx_min + 1u;
+    *ch = cy_max - cy_min + 1u;
+}
+
+static void paint_uv_cell_checker(mem_source *s, uint32_t frame, uint32_t cx0, uint32_t cy0, uint32_t cw,
+                                  uint32_t ch, int du, int dv)
+{
+    uint32_t dy;
+    uint32_t dx;
+
+    for (dy = 0u; dy < ch; ++dy) {
+        uint8_t *row = s->frames[frame].uv + (size_t)(cy0 + dy) * (size_t)s->stride_uv + (size_t)cx0 * 2u;
+        for (dx = 0u; dx < cw; ++dx) {
+            int sign = (((cx0 + dx + cy0 + dy) & 1u) != 0u) ? 1 : -1;
+            row[dx * 2u] = clamp_u8(128 + sign * du);
+            row[dx * 2u + 1u] = clamp_u8(128 + sign * dv);
+        }
+    }
+}
+
+static void paint_uv_cell_parity(mem_source *s, uint32_t frame, uint32_t cx0, uint32_t cy0, uint32_t cw,
+                                 uint32_t ch, int du, int dv, uint32_t parity)
+{
+    uint32_t dy;
+    uint32_t dx;
+
+    for (dy = 0u; dy < ch; ++dy) {
+        uint8_t *row = s->frames[frame].uv + (size_t)(cy0 + dy) * (size_t)s->stride_uv + (size_t)cx0 * 2u;
+        for (dx = 0u; dx < cw; ++dx) {
+            if (((cx0 + dx + cy0 + dy) & 1u) == parity) {
+                row[dx * 2u] = clamp_u8(128 + du);
+                row[dx * 2u + 1u] = clamp_u8(128 + dv);
+            } else {
+                row[dx * 2u] = 128u;
+                row[dx * 2u + 1u] = 128u;
+            }
+        }
+    }
+}
+
+static void paint_colored_texture_blocks(mem_source *s, uint32_t frame, uint32_t cx0, uint32_t cy0, uint32_t cw,
+                                         uint32_t ch)
+{
+    static const int du_tab[4] = {2, 3, -2, -3};
+    static const int dv_tab[4] = {1, -2, 2, -1};
+    uint32_t dy;
+    uint32_t dx;
+
+    for (dy = 0u; dy < ch; ++dy) {
+        uint8_t *row = s->frames[frame].uv + (size_t)(cy0 + dy) * (size_t)s->stride_uv + (size_t)cx0 * 2u;
+        for (dx = 0u; dx < cw; ++dx) {
+            uint32_t block = (((cx0 + dx) / 4u) + ((cy0 + dy) / 4u)) & 3u;
+            row[dx * 2u] = clamp_u8(128 + du_tab[block]);
+            row[dx * 2u + 1u] = clamp_u8(128 + dv_tab[block]);
+        }
+    }
+}
+
+static void paint_colored_texture_random(mem_source *s, uint32_t frame, uint32_t cx0, uint32_t cy0, uint32_t cw,
+                                         uint32_t ch)
+{
+    uint32_t dy;
+    uint32_t dx;
+
+    for (dy = 0u; dy < ch; ++dy) {
+        uint8_t *row = s->frames[frame].uv + (size_t)(cy0 + dy) * (size_t)s->stride_uv + (size_t)cx0 * 2u;
+        for (dx = 0u; dx < cw; ++dx) {
+            uint32_t x = cx0 + dx;
+            uint32_t y = cy0 + dy;
+            int du = (int)((x * 7u + y * 11u) % 13u) - 6;
+            int dv = (int)((x * 5u + y * 3u) % 11u) - 5;
+            row[dx * 2u] = clamp_u8(128 + du);
+            row[dx * 2u + 1u] = clamp_u8(128 + dv);
+        }
+    }
+}
+
+static void paint_chroma_noise(mem_source *s, uint32_t frame, uint32_t cx0, uint32_t cy0, uint32_t cw, uint32_t ch,
+                               int amp, uint32_t seed)
+{
+    uint32_t state = seed;
+    uint32_t dy;
+    uint32_t dx;
+    uint32_t span = (uint32_t)(2 * amp + 1);
+
+    for (dy = 0u; dy < ch; ++dy) {
+        uint8_t *row = s->frames[frame].uv + (size_t)(cy0 + dy) * (size_t)s->stride_uv + (size_t)cx0 * 2u;
+        for (dx = 0u; dx < cw; ++dx) {
+            state = state * 1664525u + 1013904223u;
+            row[dx * 2u] = clamp_u8(128 + (int)((state >> 16) % span) - amp);
+            state = state * 1664525u + 1013904223u;
+            row[dx * 2u + 1u] = clamp_u8(128 + (int)((state >> 16) % span) - amp);
+        }
+    }
+}
+
 static void fill_base_scene(mem_source *a, mem_source *b, uint32_t frame)
 {
     fill_y_all(a, frame, 120u);
@@ -796,6 +902,39 @@ static int all_metrics_invalid_with(const isp_eval_module_result *res, const cha
         }
     }
     return res->metric_count > 0u;
+}
+
+static int expect_unverified_reason(const isp_eval_module_result *res, const char *reason)
+{
+    return res->verdict == ISP_EVAL_VERDICT_UNVERIFIED && strcmp(res->verdict_reason, reason) == 0 &&
+           res->side_effect_status == ISP_EVAL_SIDE_EFFECT_UNMEASURED && all_metrics_invalid_with(res, reason);
+}
+
+/*
+ * Source-ambiguity refusal keeps every already-measured value/validity and
+ * the independently measured side effect. It implies only: unverified,
+ * the given reason, and target outcome not claiming improvement.
+ */
+static int expect_ambiguous_unverified_preserving(const isp_eval_module_result *res)
+{
+    return res->verdict == ISP_EVAL_VERDICT_UNVERIFIED &&
+           strcmp(res->verdict_reason, "scene_not_triggered:ambiguous_primary_chroma") == 0 &&
+           res->target_outcome == ISP_EVAL_OUTCOME_INCONCLUSIVE;
+}
+
+/* Ambiguous source with no claimed improvement keeps the original A=A / no-change / worse verdict. */
+static int expect_ambiguous_non_improved(const isp_eval_module_result *res, isp_eval_verdict verdict)
+{
+    return res->verdict == verdict && res->verdict_reason[0] != '\0' &&
+           !(res->verdict == ISP_EVAL_VERDICT_IMPROVED) &&
+           strcmp(res->verdict_reason, "scene_not_triggered:ambiguous_primary_chroma") != 0;
+}
+
+static int expect_no_change_preserving(const isp_eval_module_result *res)
+{
+    return res->verdict == ISP_EVAL_VERDICT_NO_SIGNIFICANT_CHANGE &&
+           strcmp(res->verdict_reason, "target_no_significant_change") == 0 && res->metric_count == 9u &&
+           find_metric(res, "primary_false_color") != NULL && find_metric(res, "primary_false_color")->valid;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1930,6 +2069,708 @@ static int test_padded_stride_and_warmup(void)
     return 0;
 }
 
+/*
+ * New controlled counterexamples for A-side false-color evidence:
+ * neutral gray baseline, low-saturation true color, narrow edge-local false
+ * color, colored texture, weak/strong chroma noise and phase variants.
+ */
+
+static int test_neutral_gray_baseline(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    isp_eval_manifest m;
+    isp_eval_module_result res;
+    isp_eval_error err;
+
+    CHECK(a != NULL && b != NULL);
+    fill_base_scene(a, b, 0u);
+    paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    add_standard_rois(&m);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_unverified_reason(&res, "scene_not_triggered:no_false_color_evidence"));
+    mem_free(a);
+    mem_free(b);
+    return 0;
+}
+
+static int test_low_saturation_true_color_and_phases(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    isp_eval_manifest m;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    uint32_t cx0;
+    uint32_t cy0;
+    uint32_t cw;
+    uint32_t ch;
+    uint32_t dy;
+    uint32_t dx;
+
+    CHECK(a != NULL && b != NULL);
+    roi_complete_cell_range(P_X, P_Y, P_W, P_H, &cx0, &cy0, &cw, &ch);
+
+    /* Warm low-saturation true-color cast across a neutral black/white checker. */
+    fill_base_scene(a, b, 0u);
+    paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    fill_uv_rect(a, 0u, cx0, cy0, cw, ch, 130u, 131u);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 130u, 131u);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    add_standard_rois(&m);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_ambiguous_non_improved(&res, ISP_EVAL_VERDICT_NO_SIGNIFICANT_CHANGE));
+    CHECK(strcmp(res.verdict_reason, "target_no_significant_change") == 0);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    CHECK(find_metric(&res, "primary_false_color") != NULL && find_metric(&res, "primary_false_color")->valid);
+
+    /* Local desaturation of the same real weak cast must not become an improvement. */
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_ambiguous_unverified_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    {
+        const isp_eval_metric_result *fc = find_metric(&res, "primary_false_color");
+        CHECK(fc != NULL && fc->valid);
+        CHECK_NEAR(fc->a_value, sqrt(13.0), 1e-9);
+        CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    }
+    CHECK(!(res.target_outcome == ISP_EVAL_OUTCOME_IMPROVED));
+
+    /* Opposite chroma sign/phase and mixed phase are equally rejected. */
+    fill_base_scene(a, b, 0u);
+    paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    fill_uv_rect(a, 0u, cx0, cy0, cw, ch, 126u, 125u);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 126u, 125u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_no_change_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_ambiguous_unverified_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    fill_base_scene(a, b, 0u);
+    paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    fill_uv_rect(a, 0u, cx0, cy0, cw, ch, 131u, 126u);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 131u, 126u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_no_change_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    /* Smooth low-saturation gradient (spatially coherent cast) is rejected. */
+    fill_base_scene(a, b, 0u);
+    paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+    for (dy = 0u; dy < ch; ++dy) {
+        uint8_t *row = b->frames[0].uv + (size_t)(cy0 + dy) * (size_t)b->stride_uv + (size_t)cx0 * 2u;
+        for (dx = 0u; dx < cw; ++dx) {
+            int du = 2 + (int)(dx / 8u);
+            int dv = 1 + (int)(dy / 8u);
+            row[dx * 2u] = clamp_u8(128 + du);
+            row[dx * 2u + 1u] = clamp_u8(128 + dv);
+        }
+    }
+    copy_all(a, b, 0u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_no_change_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_ambiguous_unverified_preserving(&res));
+
+    /* Uniform real cast across a partial-edge ROI (non-edge baseline also colored). */
+    fill_base_scene(a, b, 0u);
+    paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    fill_uv_rect(a, 0u, cx0, cy0, cw, ch, 130u, 131u);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 130u, 131u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_no_change_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_ambiguous_unverified_preserving(&res));
+    mem_free(a);
+    mem_free(b);
+    return 0;
+}
+
+static int test_narrow_false_color_and_phases(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    isp_eval_manifest m;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    const isp_eval_metric_result *fc;
+    const isp_eval_metric_result *edge;
+    uint32_t cx0;
+    uint32_t cy0;
+    uint32_t cw;
+    uint32_t ch;
+
+    CHECK(a != NULL && b != NULL);
+    roi_complete_cell_range(P_X, P_Y, P_W, P_H, &cx0, &cy0, &cw, &ch);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    add_standard_rois(&m);
+
+    /* Vertical luma step: edge-associated mask is cx6..9 x cy0..15. */
+    fill_base_scene(a, b, 0u);
+    paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_uv_cell_checker(a, 0u, 6u, 0u, 4u, 16u, 12, 9);
+    fill_uv_rect(b, 0u, 6u, 0u, 4u, 16u, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    fc = find_metric(&res, "primary_false_color");
+    edge = find_metric(&res, "primary_luma_edge_strength");
+    CHECK(fc != NULL && fc->valid);
+    CHECK_NEAR(fc->a_value, 15.0, 1e-9);
+    CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    CHECK(edge != NULL && edge->valid && edge->a_value > 20.0);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    /* Flipped alternating sign phase remains valid narrow false color. */
+    fill_base_scene(a, b, 0u);
+    paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_uv_cell_checker(a, 0u, 6u, 0u, 4u, 16u, -12, -9);
+    fill_uv_rect(b, 0u, 6u, 0u, 4u, 16u, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    fc = find_metric(&res, "primary_false_color");
+    CHECK(fc != NULL && fc->valid);
+    CHECK_NEAR(fc->a_value, 15.0, 1e-9);
+    CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    /* Same-sign narrow edge fringe (edge-local anomaly) is valid too. */
+    fill_base_scene(a, b, 0u);
+    paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    fill_uv_rect(a, 0u, 6u, 0u, 4u, 16u, 140u, 137u);
+    fill_uv_rect(b, 0u, 6u, 0u, 4u, 16u, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    fc = find_metric(&res, "primary_false_color");
+    CHECK(fc != NULL && fc->valid);
+    CHECK_NEAR(fc->a_value, 15.0, 1e-9);
+    CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    /* One-sided narrow fringe (only cx6..7) still has edge-local evidence. */
+    fill_base_scene(a, b, 0u);
+    paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    fill_uv_rect(a, 0u, 6u, 0u, 2u, 16u, 140u, 137u);
+    fill_uv_rect(b, 0u, 6u, 0u, 4u, 16u, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    fc = find_metric(&res, "primary_false_color");
+    CHECK(fc != NULL && fc->valid);
+    CHECK_NEAR(fc->a_value, sqrt(0.5 * 225.0), 1e-9);
+    CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    /* Horizontal edge orientation and weak amplitude narrow fringe. */
+    fill_base_scene(a, b, 0u);
+    paint_horizontal_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_horizontal_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    fill_uv_rect(a, 0u, 0u, 6u, 16u, 4u, 140u, 137u);
+    fill_uv_rect(b, 0u, 0u, 6u, 16u, 4u, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    fc = find_metric(&res, "primary_false_color");
+    CHECK(fc != NULL && fc->valid);
+    CHECK_NEAR(fc->a_value, 15.0, 1e-9);
+    CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    fill_base_scene(a, b, 0u);
+    paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_uv_cell_checker(a, 0u, 6u, 0u, 4u, 16u, 2, 2);
+    fill_uv_rect(b, 0u, 6u, 0u, 4u, 16u, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    fc = find_metric(&res, "primary_false_color");
+    CHECK(fc != NULL && fc->valid);
+    CHECK_NEAR(fc->a_value, sqrt(8.0), 1e-9);
+    CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    /* Single-phase (checker parity) narrow false color in both phases. */
+    {
+        uint32_t parity;
+        for (parity = 0u; parity < 2u; ++parity) {
+            fill_base_scene(a, b, 0u);
+            paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+            paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+            paint_uv_cell_parity(a, 0u, 6u, 0u, 4u, 16u, 13, 13, parity);
+            fill_uv_rect(b, 0u, 6u, 0u, 4u, 16u, 128u, 128u);
+            CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+            fc = find_metric(&res, "primary_false_color");
+            CHECK(fc != NULL && fc->valid);
+            CHECK_NEAR(fc->a_value, 13.0, 1e-9);
+            CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+            CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+            CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+        }
+    }
+
+    /* Odd ROI origin and 1-pixel edge phase: narrow alternating fringe. */
+    fill_base_scene(a, b, 0u);
+    paint_vertical_step_y(a, 0u, 1u, 1u, 30u, 30u, 16u, 40u, 200u);
+    paint_vertical_step_y(b, 0u, 1u, 1u, 30u, 30u, 16u, 40u, 200u);
+    {
+        uint32_t rx = 1u;
+        uint32_t ry = 1u;
+        uint32_t rw = 30u;
+        uint32_t rh = 30u;
+        uint32_t ocx;
+        uint32_t ocy;
+        uint32_t ocw;
+        uint32_t och;
+        uint32_t y;
+        uint32_t x;
+        roi_complete_cell_range(rx, ry, rw, rh, &ocx, &ocy, &ocw, &och);
+        for (y = ocy; y < ocy + och; ++y) {
+            for (x = ocx + 5u; x <= ocx + 8u; ++x) {
+                int sign = (((x + y) & 1u) != 0u) ? 1 : -1;
+                size_t j = (size_t)y * (size_t)a->stride_uv + (size_t)x * 2u;
+                a->frames[0].uv[j] = clamp_u8(128 + sign * 12);
+                a->frames[0].uv[j + 1u] = clamp_u8(128 + sign * 9);
+                b->frames[0].uv[j] = 128u;
+                b->frames[0].uv[j + 1u] = 128u;
+            }
+        }
+    }
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    CHECK(add_roi(&m, "neutral_edges", 1u, 1u, 30u, 30u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+    CHECK(add_roi(&m, "color_detail", G_X, G_Y, G_W, G_H, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    fc = find_metric(&res, "primary_false_color");
+    CHECK(fc != NULL && fc->valid);
+    CHECK_NEAR(fc->a_value, 15.0, 1e-9);
+    CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    mem_free(a);
+    mem_free(b);
+    return 0;
+}
+
+static int test_colored_texture_and_noise_rejected(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    isp_eval_manifest m;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    uint32_t cx0;
+    uint32_t cy0;
+    uint32_t cw;
+    uint32_t ch;
+
+    CHECK(a != NULL && b != NULL);
+    roi_complete_cell_range(P_X, P_Y, P_W, P_H, &cx0, &cy0, &cw, &ch);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    add_standard_rois(&m);
+
+    /* Smooth low-saturation colored texture on a 2x2 luma mesh. */
+    fill_base_scene(a, b, 0u);
+    paint_mesh_2x2_y(a, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+    paint_mesh_2x2_y(b, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+    paint_colored_texture_blocks(a, 0u, cx0, cy0, cw, ch);
+    paint_colored_texture_blocks(b, 0u, cx0, cy0, cw, ch);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_no_change_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_ambiguous_unverified_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    /* High-frequency colored texture (not edge-local, parity-balanced). */
+    fill_base_scene(a, b, 0u);
+    paint_mesh_2x2_y(a, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+    paint_mesh_2x2_y(b, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+    paint_colored_texture_random(a, 0u, cx0, cy0, cw, ch);
+    paint_colored_texture_random(b, 0u, cx0, cy0, cw, ch);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_no_change_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_ambiguous_unverified_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+
+    /* Weak and strong unlocalized chroma noise on neutral mesh edges. */
+    {
+        const int amps[2] = {5, 15};
+        const uint32_t seeds[2] = {0x5EED1234u, 0x12345678u};
+        int k;
+        for (k = 0; k < 2; ++k) {
+            fill_base_scene(a, b, 0u);
+            paint_mesh_2x2_y(a, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+            paint_mesh_2x2_y(b, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+            paint_chroma_noise(a, 0u, cx0, cy0, cw, ch, amps[k], seeds[k]);
+            paint_chroma_noise(b, 0u, cx0, cy0, cw, ch, amps[k], seeds[k]);
+            CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+            CHECK(expect_no_change_preserving(&res));
+            CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+            fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+            CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+            CHECK(expect_ambiguous_unverified_preserving(&res));
+            CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+        }
+    }
+
+    /* Uniform chroma noise over a partial-edge ROI (edge and non-edge noise equal). */
+    fill_base_scene(a, b, 0u);
+    paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+    paint_chroma_noise(a, 0u, cx0, cy0, cw, ch, 15, 0x0BADF00Du);
+    paint_chroma_noise(b, 0u, cx0, cy0, cw, ch, 15, 0x0BADF00Du);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_no_change_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    CHECK(expect_ambiguous_unverified_preserving(&res));
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    mem_free(a);
+    mem_free(b);
+    return 0;
+}
+
+static int test_phase_counterexamples(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    isp_eval_manifest m;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    const isp_eval_metric_result *fc;
+    uint32_t cx0;
+    uint32_t cy0;
+    uint32_t cw;
+    uint32_t ch;
+    uint32_t parity;
+
+    CHECK(a != NULL && b != NULL);
+    roi_complete_cell_range(P_X, P_Y, P_W, P_H, &cx0, &cy0, &cw, &ch);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    add_standard_rois(&m);
+
+    /* Weak alternating false color on a 2x2 mesh: both sign phases accepted. */
+    {
+        const int signs[2] = {1, -1};
+        int k;
+        for (k = 0; k < 2; ++k) {
+            fill_base_scene(a, b, 0u);
+            paint_mesh_2x2_y(a, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+            paint_mesh_2x2_y(b, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+            paint_uv_cell_checker(a, 0u, cx0, cy0, cw, ch, signs[k] * 2, signs[k] * 2);
+            CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+            fc = find_metric(&res, "primary_false_color");
+            CHECK(fc != NULL && fc->valid);
+            CHECK_NEAR(fc->a_value, sqrt(8.0), 1e-9);
+            CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+            CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+            CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+        }
+    }
+
+    /* Single-phase false color on the 2x2 mesh: both parity phases accepted. */
+    for (parity = 0u; parity < 2u; ++parity) {
+        fill_base_scene(a, b, 0u);
+        paint_mesh_2x2_y(a, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+        paint_mesh_2x2_y(b, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+        paint_uv_cell_parity(a, 0u, cx0, cy0, cw, ch, 13, 13, parity);
+        CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+        fc = find_metric(&res, "primary_false_color");
+        CHECK(fc != NULL && fc->valid);
+        CHECK_NEAR(fc->a_value, 13.0, 1e-9);
+        CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    }
+
+    /* Low-saturation true-color cast: sign and phase flips all rejected. */
+    {
+        const int du[3] = {3, -3, 3};
+        const int dv[3] = {2, -2, -2};
+        int k;
+        for (k = 0; k < 3; ++k) {
+            fill_base_scene(a, b, 0u);
+            paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+            paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+            fill_uv_rect(a, 0u, cx0, cy0, cw, ch, (uint8_t)(128 + du[k]), (uint8_t)(128 + dv[k]));
+            fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+            CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+            CHECK(expect_ambiguous_unverified_preserving(&res));
+            CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+        }
+    }
+    mem_free(a);
+    mem_free(b);
+    return 0;
+}
+
+static void cross_manifest_setup(isp_eval_manifest *m, bool with_guard)
+{
+    manifest_setup(m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    (void)add_roi(m, "neutral_edges", P_X, P_Y, P_W, P_H, ISP_EVAL_ROI_PRIMARY);
+    if (with_guard) {
+        (void)add_roi(m, "color_detail", G_X, G_Y, G_W, G_H, ISP_EVAL_ROI_GUARD);
+    }
+}
+
+static void add_chroma_noise_rect(mem_source *s, uint32_t frame, uint32_t cx0, uint32_t cy0, uint32_t cw,
+                                  uint32_t ch, int amp, uint32_t seed)
+{
+    uint32_t state = seed;
+    uint32_t span = (uint32_t)(2 * amp + 1);
+    uint32_t dy;
+    uint32_t dx;
+
+    for (dy = 0u; dy < ch; ++dy) {
+        uint8_t *row = s->frames[frame].uv + (size_t)(cy0 + dy) * (size_t)s->stride_uv + (size_t)cx0 * 2u;
+        for (dx = 0u; dx < cw; ++dx) {
+            state = state * 1664525u + 1013904223u;
+            row[dx * 2u] = clamp_u8((int)row[dx * 2u] + (int)((state >> 16) % span) - amp);
+            state = state * 1664525u + 1013904223u;
+            row[dx * 2u + 1u] = clamp_u8((int)row[dx * 2u + 1u] + (int)((state >> 16) % span) - amp);
+        }
+    }
+}
+
+static int all_primary_metrics_valid(const isp_eval_module_result *res)
+{
+    static const char *ids[4] = {"primary_false_color", "primary_luma_edge_strength", "primary_mean_luma",
+                                 "primary_edge_sample_fraction"};
+    size_t i;
+
+    if (res->metric_count != 9u) {
+        return 0;
+    }
+    for (i = 0u; i < 4u; ++i) {
+        const isp_eval_metric_result *m = find_metric(res, ids[i]);
+        if (m == NULL || !m->valid) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/*
+ * Independent small cross-matrix inside the existing pure-C11 suite:
+ * sources {ambiguous low-saturation true cast, explicit injected alternating
+ * false color, ambiguous colored texture/noise} x changes {A=A, primary-only
+ * local desaturation, global desaturation, guard luma smoothing with primary
+ * improvement, guard-only saturation loss, missing guard, noise clearing}.
+ */
+static int test_source_ambiguity_cross_matrix(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    isp_eval_manifest m;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    const isp_eval_metric_result *fc;
+    uint32_t cx0;
+    uint32_t cy0;
+    uint32_t cw;
+    uint32_t ch;
+    int sk;
+    int ck;
+
+    CHECK(a != NULL && b != NULL);
+    roi_complete_cell_range(P_X, P_Y, P_W, P_H, &cx0, &cy0, &cw, &ch);
+
+    for (sk = 0; sk < 3; ++sk) {
+        for (ck = 0; ck < 7; ++ck) {
+            bool with_guard = ck != 5;
+            bool ambiguous = sk != 1;
+
+            fill_base_scene(a, b, 0u);
+            if (sk == 0) {
+                paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+                paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+                fill_uv_rect(a, 0u, cx0, cy0, cw, ch, 130u, 131u);
+                fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 130u, 131u);
+            } else if (sk == 1) {
+                paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+                paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+                paint_uv_cell_checker(a, 0u, cx0, cy0, cw, ch, 20, 15);
+            } else {
+                paint_mesh_2x2_y(a, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+                paint_mesh_2x2_y(b, 0u, P_X, P_Y, P_W, P_H, 0u, 0u, 40u, 192u);
+                paint_colored_texture_random(a, 0u, cx0, cy0, cw, ch);
+                paint_colored_texture_random(b, 0u, cx0, cy0, cw, ch);
+            }
+            copy_all(b, a, 0u);
+
+            if (ck == 1 || ck == 3 || ck == 6) {
+                fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+            }
+            if (ck == 2) {
+                scale_uv_all(b, a, 0u, 0.5);
+            }
+            if (ck == 3) {
+                blur_y_rect(b, a, 0u, G_X, G_Y, G_W, G_H);
+            }
+            if (ck == 4) {
+                scale_uv_guard(b, a, 0u, 0.70);
+            }
+            if (ck == 6) {
+                if (sk == 1) {
+                    add_chroma_noise_rect(a, 0u, cx0, cy0, cw, ch, 5, 0x5EED1234u);
+                } else {
+                    paint_chroma_noise(a, 0u, cx0, cy0, cw, ch, 5, 0x5EED1234u);
+                }
+                copy_all(b, a, 0u);
+                fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+            }
+            cross_manifest_setup(&m, with_guard);
+            CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+            CHECK(all_primary_metrics_valid(&res));
+            fc = find_metric(&res, "primary_false_color");
+            CHECK(fc != NULL && fc->valid);
+
+            if (ambiguous && ck == 0) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_NO_SIGNIFICANT_CHANGE);
+                CHECK(strcmp(res.verdict_reason, "target_no_significant_change") == 0);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+                CHECK_NEAR(fc->a_value, fc->b_value, 1e-12);
+            } else if (ambiguous && (ck == 1 || ck == 2 || ck == 3)) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+                CHECK(strcmp(res.verdict_reason, "scene_not_triggered:ambiguous_primary_chroma") == 0);
+                CHECK(res.target_outcome == ISP_EVAL_OUTCOME_INCONCLUSIVE);
+                if (ck == 2) {
+                    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+                    CHECK(strstr(res.side_effect_note, "guard_color_detail_loss=") != NULL);
+                    CHECK(strstr(res.side_effect_note, "guard_chroma_saturation_loss=") != NULL);
+                } else if (ck == 3) {
+                    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+                    CHECK(strstr(res.side_effect_note, "guard_luma_detail_loss=") != NULL);
+                } else {
+                    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+                    CHECK(strstr(res.side_effect_note, "color_detail_present:") != NULL);
+                }
+                if (ck != 2) {
+                    CHECK_NEAR(fc->b_value, 0.0, 1e-12);
+                } else {
+                    CHECK(fc->b_value > 0.0 && fc->b_value < fc->a_value);
+                }
+            } else if (ambiguous && ck == 4) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_WORSE);
+                CHECK(strcmp(res.verdict_reason, "side_effect_cost_without_target_improvement") == 0);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+                CHECK(strstr(res.side_effect_note, "guard_chroma_saturation_loss=") != NULL);
+                CHECK_NEAR(fc->a_value, fc->b_value, 1e-12);
+            } else if (ambiguous && ck == 5) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_NO_SIGNIFICANT_CHANGE);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_UNMEASURED);
+                CHECK(strstr(res.side_effect_note, "missing_roi:guard") != NULL);
+                {
+                    const isp_eval_metric_result *gd = find_metric(&res, "guard_color_detail");
+                    CHECK(gd != NULL && !gd->valid);
+                    CHECK(strcmp(gd->invalid_reason, "missing_roi:guard") == 0);
+                }
+            } else if (ambiguous && ck == 6) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+                CHECK(strcmp(res.verdict_reason, "scene_not_triggered:ambiguous_primary_chroma") == 0);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+                CHECK_NEAR(fc->b_value, 0.0, 1e-12);
+            } else if (!ambiguous && ck == 0) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_NO_SIGNIFICANT_CHANGE);
+                CHECK(strcmp(res.verdict_reason, "target_no_significant_change") == 0);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+                CHECK_NEAR(fc->a_value, 25.0, 1e-9);
+                CHECK_NEAR(fc->b_value, fc->a_value, 1e-12);
+            } else if (!ambiguous && ck == 1) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+                CHECK(strcmp(res.verdict_reason, "target_improved") == 0);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+                CHECK_NEAR(fc->a_value, 25.0, 1e-9);
+                CHECK_NEAR(fc->b_value, 0.0, 1e-12);
+            } else if (!ambiguous && ck == 2) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED_WITH_COST);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+                CHECK(fc->b_value > 0.0 && fc->b_value < fc->a_value);
+            } else if (!ambiguous && ck == 3) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED_WITH_COST);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+                CHECK(strstr(res.side_effect_note, "guard_luma_detail_loss=") != NULL);
+                CHECK_NEAR(fc->b_value, 0.0, 1e-12);
+            } else if (!ambiguous && ck == 4) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_WORSE);
+                CHECK(strcmp(res.verdict_reason, "side_effect_cost_without_target_improvement") == 0);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
+                CHECK(strstr(res.side_effect_note, "guard_chroma_saturation_loss=") != NULL);
+            } else if (!ambiguous && ck == 5) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_NO_SIGNIFICANT_CHANGE);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_UNMEASURED);
+                CHECK(strstr(res.side_effect_note, "missing_roi:guard") != NULL);
+            } else if (!ambiguous && ck == 6) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+                CHECK_NEAR(fc->b_value, 0.0, 1e-12);
+            } else {
+                CHECK(0);
+            }
+        }
+    }
+
+    /* Missing guard + primary-only local desaturation both sources. */
+    {
+        int s;
+        for (s = 0; s < 2; ++s) {
+            fill_base_scene(a, b, 0u);
+            paint_checker_y(a, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+            paint_checker_y(b, 0u, P_X, P_Y, P_W, P_H, 40u, 200u);
+            if (s == 0) {
+                fill_uv_rect(a, 0u, cx0, cy0, cw, ch, 130u, 131u);
+            } else {
+                paint_uv_cell_checker(a, 0u, cx0, cy0, cw, ch, 20, 15);
+            }
+            copy_all(b, a, 0u);
+            fill_uv_rect(b, 0u, cx0, cy0, cw, ch, 128u, 128u);
+            cross_manifest_setup(&m, false);
+            CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+            CHECK(all_primary_metrics_valid(&res));
+            fc = find_metric(&res, "primary_false_color");
+            CHECK(fc != NULL && fc->valid && fc->b_value == 0.0);
+            {
+                const isp_eval_metric_result *gd = find_metric(&res, "guard_color_detail");
+                CHECK(gd != NULL && !gd->valid);
+                CHECK(strcmp(gd->invalid_reason, "missing_roi:guard") == 0);
+            }
+            if (s == 0) {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+                CHECK(strcmp(res.verdict_reason, "scene_not_triggered:ambiguous_primary_chroma") == 0);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_UNMEASURED);
+            } else {
+                CHECK(res.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+                CHECK(strcmp(res.verdict_reason, "side_effect_not_measured") == 0);
+                CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_UNMEASURED);
+            }
+        }
+    }
+
+    mem_free(a);
+    mem_free(b);
+    return 0;
+}
+
 int main(void)
 {
     if (test_positive_improved_clean() != 0) {
@@ -1984,6 +2825,24 @@ int main(void)
         return 1;
     }
     if (test_padded_stride_and_warmup() != 0) {
+        return 1;
+    }
+    if (test_neutral_gray_baseline() != 0) {
+        return 1;
+    }
+    if (test_low_saturation_true_color_and_phases() != 0) {
+        return 1;
+    }
+    if (test_narrow_false_color_and_phases() != 0) {
+        return 1;
+    }
+    if (test_colored_texture_and_noise_rejected() != 0) {
+        return 1;
+    }
+    if (test_phase_counterexamples() != 0) {
+        return 1;
+    }
+    if (test_source_ambiguity_cross_matrix() != 0) {
         return 1;
     }
     printf("false_color: %d checks passed\n", g_checks);

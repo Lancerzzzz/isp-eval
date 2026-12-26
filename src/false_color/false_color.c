@@ -46,6 +46,9 @@
 #define FALSE_COLOR_EDGE_MIN 24.0
 #define FALSE_COLOR_MIN_EDGE_SAMPLES 4u
 #define FALSE_COLOR_MIN_EVIDENCE 1.0
+#define FALSE_COLOR_EDGE_LOCAL_RATIO 1.5
+#define FALSE_COLOR_ALT_CORR_MAX (-0.5)
+#define FALSE_COLOR_PHASE_IMBALANCE_MIN 0.5
 #define FALSE_COLOR_TARGET_ABS_MIN 0.25
 #define FALSE_COLOR_TARGET_REL_MIN 0.10
 #define FALSE_COLOR_MEAN_SHIFT_MAX 2.0
@@ -93,6 +96,17 @@ typedef struct false_color_primary_stats {
     double luma_grad_edges;
     double fc_sq;
 } false_color_primary_stats;
+
+typedef struct false_color_primary_evidence {
+    double total_cells;
+    double total_chroma_sq;
+    double nonmask_cells;
+    double nonmask_chroma_sq;
+    double parity_sq[2];
+    double parity_cells[2];
+    double pair_dot;
+    double pair_count;
+} false_color_primary_evidence;
 
 typedef struct false_color_guard_stats {
     double mean_sum;
@@ -439,6 +453,70 @@ static void false_color_primary_stats_pair(const isp_eval_pair_frame *pair, cons
     }
 }
 
+/*
+ * A-side primary chroma structure evidence. The metric value definition
+ * (edge-mask RMS) is unchanged; this helper only collects evidence about
+ * whether A's primary chroma looks like edge-local / alternating / single-
+ * phase false color rather than a coherent real low-saturation cast or
+ * unlocalized chroma noise. It reads only complete 2x2 cells inside primary
+ * ROIs and uses the same A-fixed edge-association mask as the metric.
+ */
+static void false_color_primary_evidence_arm(const isp_eval_frame_view *frame, const isp_eval_manifest *manifest,
+                                             const false_color_roi_layout *layout,
+                                             false_color_primary_evidence *ev)
+{
+    size_t r;
+
+    for (r = 0u; r < layout->primary_count; ++r) {
+        const isp_eval_roi *roi = &manifest->rois[layout->primary_roi[r]];
+        uint32_t cx_min = (uint32_t)(((uint64_t)roi->x + 1u) / 2u);
+        uint32_t cx_max = (uint32_t)(((uint64_t)roi->x + (uint64_t)roi->width - 2u) / 2u);
+        uint32_t cy_min = (uint32_t)(((uint64_t)roi->y + 1u) / 2u);
+        uint32_t cy_max = (uint32_t)(((uint64_t)roi->y + (uint64_t)roi->height - 2u) / 2u);
+        uint32_t cx;
+        uint32_t cy;
+
+        if (cx_min > cx_max || cy_min > cy_max) {
+            continue;
+        }
+        for (cy = cy_min; cy <= cy_max; ++cy) {
+            for (cx = cx_min; cx <= cx_max; ++cx) {
+                const uint8_t *uv = frame->data[1] + (size_t)cy * (size_t)frame->stride[1] + (size_t)cx * 2u;
+                double du = (double)uv[0] - 128.0;
+                double dv = (double)uv[1] - 128.0;
+                double sq = du * du + dv * dv;
+                uint32_t parity = (cx + cy) & 1u;
+
+                ev->total_cells += 1.0;
+                ev->total_chroma_sq += sq;
+                ev->parity_sq[parity] += sq;
+                ev->parity_cells[parity] += 1.0;
+                if (!false_color_cell_edge_associated(frame, roi, cx_min, cx_max, cy_min, cy_max, cx, cy)) {
+                    ev->nonmask_cells += 1.0;
+                    ev->nonmask_chroma_sq += sq;
+                }
+            }
+        }
+        for (cy = cy_min; cy <= cy_max; ++cy) {
+            for (cx = cx_min; cx <= cx_max; ++cx) {
+                const uint8_t *uv = frame->data[1] + (size_t)cy * (size_t)frame->stride[1] + (size_t)cx * 2u;
+                double du = (double)uv[0] - 128.0;
+                double dv = (double)uv[1] - 128.0;
+                if (cx < cx_max) {
+                    const uint8_t *uvr = uv + 2u;
+                    ev->pair_dot += du * ((double)uvr[0] - 128.0) + dv * ((double)uvr[1] - 128.0);
+                    ev->pair_count += 1.0;
+                }
+                if (cy < cy_max) {
+                    const uint8_t *uvd = uv + (size_t)frame->stride[1];
+                    ev->pair_dot += du * ((double)uvd[0] - 128.0) + dv * ((double)uvd[1] - 128.0);
+                    ev->pair_count += 1.0;
+                }
+            }
+        }
+    }
+}
+
 static void false_color_uv_medians(const isp_eval_frame_view *frame, uint32_t cx0, uint32_t cy0, uint32_t cw,
                                    uint32_t ch, double *sigma_u, double *sigma_v)
 {
@@ -665,6 +743,7 @@ isp_eval_status isp_eval_eval_false_color(const isp_eval_eval_input *input, isp_
     false_color_roi_layout layout;
     false_color_primary_stats primary_a;
     false_color_primary_stats primary_b;
+    false_color_primary_evidence primary_evidence;
     false_color_guard_stats guard_a;
     false_color_guard_stats guard_b;
     uint32_t warmup_seen = 0u;
@@ -700,6 +779,7 @@ isp_eval_status isp_eval_eval_false_color(const isp_eval_eval_input *input, isp_
     bool guard_detail_evidence;
     bool guard_evidence_valid;
     bool mean_shift;
+    bool primary_chroma_ambiguous = false;
     bool edge_cost = false;
     bool detail_cost = false;
     bool luma_detail_cost = false;
@@ -754,6 +834,7 @@ isp_eval_status isp_eval_eval_false_color(const isp_eval_eval_input *input, isp_
 
     memset(&primary_a, 0, sizeof(primary_a));
     memset(&primary_b, 0, sizeof(primary_b));
+    memset(&primary_evidence, 0, sizeof(primary_evidence));
     memset(&guard_a, 0, sizeof(guard_a));
     memset(&guard_b, 0, sizeof(guard_b));
     fail_reason[0] = '\0';
@@ -810,6 +891,7 @@ isp_eval_status isp_eval_eval_false_color(const isp_eval_eval_input *input, isp_
         }
 
         false_color_primary_stats_pair(&frame, manifest, &layout, &primary_a, &primary_b);
+        false_color_primary_evidence_arm(&frame.a, manifest, &layout, &primary_evidence);
         false_color_guard_stats_arm(&frame.a, manifest, &layout, &guard_a);
         false_color_guard_stats_arm(&frame.b, manifest, &layout, &guard_b);
         processed = true;
@@ -844,6 +926,33 @@ isp_eval_status isp_eval_eval_false_color(const isp_eval_eval_input *input, isp_
 
     if (false_color_a < FALSE_COLOR_MIN_EVIDENCE) {
         return false_color_finish_unverified(out, &metrics, "scene_not_triggered:no_false_color_evidence", err);
+    }
+    {
+        bool edge_local = false;
+        bool alternating = false;
+        bool single_phase = false;
+
+        if (primary_evidence.nonmask_cells > 0.0) {
+            double nonmask_rms = sqrt(primary_evidence.nonmask_chroma_sq / primary_evidence.nonmask_cells);
+            edge_local = false_color_a >= FALSE_COLOR_EDGE_LOCAL_RATIO * nonmask_rms;
+        }
+        if (primary_evidence.pair_count > 0.0 && primary_evidence.total_cells > 0.0 &&
+            primary_evidence.total_chroma_sq > 0.0) {
+            double mean_cell_sq = primary_evidence.total_chroma_sq / primary_evidence.total_cells;
+            double mean_dot = primary_evidence.pair_dot / primary_evidence.pair_count;
+            double rho = mean_dot / mean_cell_sq;
+            alternating = rho <= FALSE_COLOR_ALT_CORR_MAX;
+        }
+        if (primary_evidence.parity_cells[0] > 0.0 && primary_evidence.parity_cells[1] > 0.0) {
+            double rms0 = sqrt(primary_evidence.parity_sq[0] / primary_evidence.parity_cells[0]);
+            double rms1 = sqrt(primary_evidence.parity_sq[1] / primary_evidence.parity_cells[1]);
+            double max_rms = rms0 > rms1 ? rms0 : rms1;
+            double min_rms = rms0 < rms1 ? rms0 : rms1;
+            if (max_rms > 0.0) {
+                single_phase = (max_rms - min_rms) / max_rms >= FALSE_COLOR_PHASE_IMBALANCE_MIN;
+            }
+        }
+        primary_chroma_ambiguous = !edge_local && !alternating && !single_phase;
     }
 
     guard_present = layout.guard_count > 0u && layout.guard_pixels > 0u;
@@ -1004,9 +1113,21 @@ isp_eval_status isp_eval_eval_false_color(const isp_eval_eval_input *input, isp_
         isp_eval_module_result_set_side_effect(out, ISP_EVAL_SIDE_EFFECT_CLEAN, note);
     }
 
+    /*
+     * Source-attribution ambiguity must not discard the measurements and
+     * independently measured guard side effects already collected above.
+     * It only suppresses a conclusion that would otherwise claim an
+     * improvement: leave every metric value/validity and the measured
+     * clean/cost/unmeasured side-effect status and note intact, and mark
+     * the result unverified. A=A / no-change and measured worsening keep
+     * their original diagnostics.
+     */
     out->target_outcome = base_outcome;
     if (base_outcome == ISP_EVAL_OUTCOME_IMPROVED && mean_shift) {
         isp_eval_module_result_set_unverified(out, "anti_misjudgment:luma_level_shift");
+    } else if (base_outcome == ISP_EVAL_OUTCOME_IMPROVED && primary_chroma_ambiguous) {
+        out->target_outcome = ISP_EVAL_OUTCOME_INCONCLUSIVE;
+        isp_eval_module_result_set_unverified(out, "scene_not_triggered:ambiguous_primary_chroma");
     }
     return isp_eval_module_result_finalize(out, err);
 }
