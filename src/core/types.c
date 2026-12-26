@@ -20,6 +20,11 @@ static const module_name_entry module_name_table[] = {
     {ISP_EVAL_MODULE_SHARPNESS, "sharpness"},
     {ISP_EVAL_MODULE_DPC, "dpc"},
     {ISP_EVAL_MODULE_DESPIKE, "despike"},
+    {ISP_EVAL_MODULE_OBC, "obc"},
+    {ISP_EVAL_MODULE_LSC, "lsc"},
+    {ISP_EVAL_MODULE_CROSSTALK, "crosstalk"},
+    {ISP_EVAL_MODULE_FALSE_COLOR, "false_color"},
+    {ISP_EVAL_MODULE_PFC, "pfc"},
 };
 
 const char *isp_eval_module_name(isp_eval_module module)

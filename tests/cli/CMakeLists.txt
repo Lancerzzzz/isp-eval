@@ -18,4 +18,8 @@ if(TARGET isp_eval AND TARGET isp_eval_io AND TARGET isp_eval_report)
     add_executable(isp_eval_test_cli_next test_cli_next.c)
     isp_eval_enable_warnings(isp_eval_test_cli_next)
     add_test(NAME cli.next_modules COMMAND isp_eval_test_cli_next $<TARGET_FILE:isp_eval>)
+
+    add_executable(isp_eval_test_cli_v03 test_cli_v03.c)
+    isp_eval_enable_warnings(isp_eval_test_cli_v03)
+    add_test(NAME cli.v03_modules COMMAND isp_eval_test_cli_v03 $<TARGET_FILE:isp_eval>)
 endif()

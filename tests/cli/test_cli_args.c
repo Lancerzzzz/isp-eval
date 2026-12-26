@@ -239,7 +239,7 @@ static void test_error_buffer_and_version(void)
 
     memset(version, 0, sizeof(version));
     isp_eval_cli_evaluator_version(version, sizeof(version));
-    CHECK(strncmp(version, "isp-eval 0.2.0", 14) == 0);
+    CHECK(strncmp(version, "isp-eval 0.3.0", 14) == 0);
     CHECK(strlen(version) > 0 && strlen(version) < sizeof(version));
     CHECK(ISP_EVAL_CLI_EXIT_OK == 0 && ISP_EVAL_CLI_EXIT_USAGE == 2 && ISP_EVAL_CLI_EXIT_INPUT == 3 &&
           ISP_EVAL_CLI_EXIT_EVALUATOR == 4);

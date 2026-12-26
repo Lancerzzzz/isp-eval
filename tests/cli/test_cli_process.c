@@ -131,7 +131,7 @@ int main(int argc, char **argv)
     }
     exe = argv[1];
 
-    run_and_check(exe, "--version", 0, "isp-eval 0.2.0", NULL);
+    run_and_check(exe, "--version", 0, "isp-eval 0.3.0", NULL);
     run_and_check(exe, "--version", 0, "contract 1", NULL);
     run_and_check(exe, "--help", 0, "Usage:", NULL);
     run_and_check(exe, "--help", 0, "--manifest", NULL);

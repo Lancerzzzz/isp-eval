@@ -92,7 +92,7 @@ UTF-8 文本，行结束 LF 或 CRLF；单行不超过 2048 字节。空行/仅�
 
 | 键 | 必填 | 取值与含义 |
 |---|---|---|
-| `module` | 是 | `3dnr` \| `hdr` \| `wdr` \| `alsc` \| `ccm` \| `demosaic` \| `luma_nr` \| `chroma_nr` \| `sharpness` \| `dpc` \| `despike` |
+| `module` | 是 | `3dnr` \| `hdr` \| `wdr` \| `alsc` \| `ccm` \| `demosaic` \| `luma_nr` \| `chroma_nr` \| `sharpness` \| `dpc` \| `despike` \| `obc` \| `lsc` \| `crosstalk` \| `false_color` \| `pfc` |
 | `scene` | 是 | 非空 ≤63，场景名（可读字符串） |
 | `source_id` | 是 | 非空 ≤127，输入来源标识（数据集/样本/生成器及版本） |
 | `source_frames` | 是 | 非空 ≤127，源帧范围/索引引用（可追踪） |
@@ -284,6 +284,11 @@ role = primary
 | sharpness（下一批 / `isp_eval_sharpness`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；未实现多帧时收到多帧返回 `UNVERIFIED` | ≥1 个 `primary`（文字/斜边目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（平坦/噪声或易产生白边区域）测白边/噪声放大；缺 `guard` 则副作用 `UNMEASURED` |
 | dpc（下一批 / `isp_eval_dpc`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；未实现多帧时收到多帧返回 `UNVERIFIED` | ≥1 个 `primary`（坏点/坏点簇目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真实小亮点/细线保留区）测误伤；缺 `guard` 则副作用 `UNMEASURED` |
 | despike（下一批 / `isp_eval_despike`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；未实现多帧时收到多帧返回 `UNVERIFIED` | ≥1 个 `primary`（脉冲噪点目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真实小亮点/纹理保留区）测误伤；缺 `guard` 则副作用 `UNMEASURED` |
+| obc（v0.3 接口 / `isp_eval_obc`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域，不能认证 RAW 内部 OBC/P1 | ≥1 个 `primary`（暗部/黑位目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（亮部/纹理保留区）测压暗、裁切与偏色；缺 `guard` 则副作用 `UNMEASURED` |
+| lsc（v0.3 接口 / `isp_eval_lsc`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域，不能认证 RAW 内部 LSC 网格/通道标定 | ≥1 个 `primary`（亮度均匀性目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（中心/纹理保留区）测过补偿、偏色与噪声；缺 `guard` 则副作用 `UNMEASURED` |
+| crosstalk（v0.3 接口 / `isp_eval_crosstalk`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域，不能认证 RAW 内部串扰校正 | ≥1 个 `primary`（高频格纹/串扰伪影目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真实纹理/细线保留区）测纹理抹除；缺 `guard` 则副作用 `UNMEASURED` |
+| false_color（v0.3 接口 / `isp_eval_false_color`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域，不能认证 RAW 内部去伪彩模块 | ≥1 个 `primary`（假彩/彩边目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真彩/细纹保留区）测真彩丢失；缺 `guard` 则副作用 `UNMEASURED` |
+| pfc（v0.3 接口 / `isp_eval_pfc`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域，不能认证 RAW 内部 PFC 阈值/相位 | ≥1 个 `primary`（紫边/高反差边缘目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真实紫色物体/边缘保留区）测褪色与细节损失；缺 `guard` 则副作用 `UNMEASURED` |
 
 公共约束：
 
@@ -294,6 +299,7 @@ role = primary
 - 阈值/显著性规则由各模块在自己的 `docs/<stream>.md` 中写清（不使用未说明的调参）；不得按结果挑帧；关侧为 0 时只报绝对差，不报百分比（CSV 只输出绝对差 `b-a`）。
 - 首版单帧模块（HDR/WDR/ALSC/CCM/Demosaic）最低支持 `frame_count=1, warmup_frames=0`；若收到多帧且未实现可返回 `UNVERIFIED`（原因说明）。“场景未触发”由模块在原因文本中说明（如 `scene_not_triggered`），结论类别仍只使用五类。
 - 下一批五模块（`luma_nr`/`chroma_nr`/`sharpness`/`dpc`/`despike`）只使用既有 `primary`/`guard` 两类 ROI，不新增清单字段、参考类型或报告字段；最低支持单帧 NV12，缺 `guard` 时副作用为 `UNMEASURED`（不得写 `clean`，目标改善最终由 `finalize` 判 `UNVERIFIED`）。非 NV12、不支持的多帧、缺有效 ROI/开关未确认/A-B 不匹配或无法得到有限有效指标时必须明确 `UNVERIFIED`+原因；不得使用空实现、占位常数、复制帧或硬编码成功。
+- v0.3 五模块（`obc`/`lsc`/`crosstalk`/`false_color`/`pfc`）同样只使用 schema 1 单帧 NV12 的 `primary`/`guard` 两类 ROI，不新增清单字段、参考类型或报告字段；**功能仅限输出域（输出帧可观测现象），不能认证 RAW 内部处理/寄存器/标定**。未提供的模块库必须在构建/CLI 中保持缺失与明确的不可用错误（退出 3、不写报告），不得把未提供模块当成功，不得使用空实现或占位结果；收到多帧/非 NV12/缺有效 ROI/开关未确认/A-B 不匹配时明确 `UNVERIFIED`+原因。
 
 CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂帧的 `chart` ROI 各自按 `chart_cols × chart_rows` 网格划分，格子边界 `x0 = col*W/cols`、`x1 = (col+1)*W/cols`（`y` 同理）；每格采样框为 `[x0+inset, x1-inset) × [y0+inset, y1-inset)`；块值取采样框内 RGB 均值；参考与输出对应格子比较（ΔE00 等定义由 W6 文档冻结，缺可靠色卡参考时不得宣称绝对色准）。
 
@@ -332,7 +338,7 @@ CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂
 
 头文件（W1 独占，所有路只读 include，不改签名/结构体/枚举）：
 
-- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.2.0"`。
+- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.3.0"`。
 - `types.h`：所有枚举/常量/`isp_eval_roi`/`isp_eval_frame_view`/`isp_eval_source_info`/`isp_eval_source_spec`/`isp_eval_ref_spec`/`isp_eval_manifest`；枚举 token 与 `from_name` 解析函数（W2/报告共用，保证 token 唯一来源）。
 - `error.h`：`isp_eval_status`、`isp_eval_error`、`isp_eval_status_name`、`isp_eval_error_clear/set`。
 - `frame.h`：`isp_eval_frame_validate`、`isp_eval_frame_to_rgb8`、`isp_eval_frame_get_rgb8`。
@@ -347,6 +353,7 @@ CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂
   - `isp_eval_eval_ccm`（W6）
   - `isp_eval_eval_demosaic`（W7）
   - v0.2 兼容追加（接口已冻结，库由各自目录提供）：`isp_eval_eval_luma_nr`、`isp_eval_eval_chroma_nr`、`isp_eval_eval_sharpness`、`isp_eval_eval_dpc`、`isp_eval_eval_despike`（签名与上面完全相同，分别对应 `ISP_EVAL_MODULE_LUMA_NR` 等枚举值）
+  - v0.3 兼容追加（接口已冻结并已合入各目录实现；若可选目录缺失时 CLI 仍诚实报不可用）：`isp_eval_eval_obc`、`isp_eval_eval_lsc`、`isp_eval_eval_crosstalk`、`isp_eval_eval_false_color`、`isp_eval_eval_pfc`（签名与上面完全相同，分别对应 `ISP_EVAL_MODULE_OBC` 等枚举值 12–16）
 - `report.h`：`isp_eval_report_options`（`output_dir`、`crop_frame_offset`）、`isp_eval_report_write(manifest, result, options, evaluator_version, err)`（W8 实现）。
 
 `pair_reader_open` 统一校验并拒绝：缺 manifest/arm 源、`switch_confirmed=no`、源信息不合法、A/B 格式/宽高/帧数/range/matrix 不一致、`frame_count=0`、`warmup_frames>start_frame`、序列越界、无 ROI、ROI 越界、无 `primary` ROI；错误信息用 `ab_mismatch:`、`sequence_out_of_range:`、`invalid_roi:`、`switch_not_confirmed`、`missing_primary_roi` 等前缀。求值器把这些失败转成 `UNVERIFIED`（把 `err.message` 写入原因），不返回通过。
@@ -439,15 +446,18 @@ module,metric_id,label,role,direction,unit,a_value,b_value,delta,valid,invalid_r
 ```
 src/core  src/io
 src/3dnr  src/hdrwdr  src/alsc  src/ccm  src/demosaic  src/luma_nr  src/chroma_nr  src/sharpness  src/dpc  src/despike
+src/obc  src/lsc  src/crosstalk  src/false_color  src/pfc
 src/report  src/cli
 tools/synth
 tools/synth_detail
+tools/synth_optics
 tests/contract  tests/cli  tests/io
 tests/3dnr  tests/hdrwdr  tests/alsc  tests/ccm  tests/demosaic  tests/luma_nr  tests/chroma_nr  tests/sharpness  tests/dpc  tests/despike
-tests/report  tests/synth  tests/synth_detail  tests/qa
+tests/obc  tests/lsc  tests/crosstalk  tests/false_color  tests/pfc
+tests/report  tests/synth  tests/synth_detail  tests/synth_optics  tests/qa  tests/qa_optics
 ```
 
-模块目录列表由顶层单一 `ISP_EVAL_MODULE_STREAMS` 表驱动；`tools/synth_detail` 与 `tests/synth_detail` 是 v0.2 新样本工具的独立可选目录，不改变原 `isp_eval_synth` 的 19 例。仅当目录内已有 `CMakeLists.txt` 才 `add_subdirectory`，所以下一批可选目录尚未落地时不会破坏已有六个模块和公共测试。`src/cli/CMakeLists.txt` 复用同一张表逐个检测 `isp_eval_<id>` 目标，找不到时定义 `ISP_EVAL_CLI_HAVE_<ID>=0` 并走诚实的不可用错误分支（不写报告、不影响其他模块）。
+模块目录列表由顶层单一 `ISP_EVAL_MODULE_STREAMS` 表驱动；`tools/synth_detail`、`tests/synth_detail` 是 v0.2 新样本工具的独立可选目录；`tools/synth_optics`、`tests/synth_optics`、`tests/qa_optics` 是 v0.3 独立可选目录（含 `CMakeLists.txt` 才纳入，现已合入 16 例样本与 QA optics 验收）。仅当目录内已有 `CMakeLists.txt` 才 `add_subdirectory`，所以可选模块/工具/QA 目录缺失时不会破坏已有模块和公共测试。`src/cli/CMakeLists.txt` 复用同一张表逐个检测 `isp_eval_<id>` 目标，找不到时定义 `ISP_EVAL_CLI_HAVE_<ID>=0` 并走诚实的不可用错误分支（不写报告、不影响其他模块）。
 
 - 编译告警：顶层提供 `isp_eval_enable_warnings(<target>)`（GCC/Clang `-Wall -Wextra -Wpedantic`，MSVC `/W4`）；所有库/可执行目标都应调用，保持零告警。
 - include 路径由 `isp_eval_core` 以 `PUBLIC` 方式暴露 `${PROJECT_SOURCE_DIR}/include`；目标链接 `isp_eval_core` 即可 `#include "isp_eval/isp_eval.h"`。
@@ -472,6 +482,11 @@ tests/report  tests/synth  tests/synth_detail  tests/qa
 | `isp_eval_report` | STATIC | W8 | `isp_eval_report_write`；需要 `isp_eval_core` + `isp_eval_io`（W8 CMake 可在 `TARGET isp_eval_io` 存在时 `target_link_libraries(... PUBLIC isp_eval_io)`，最终 CLI 会链接全套） |
 | `isp_eval_synth` | EXECUTABLE | W9 | 合成演示样本生成器（见 §8） |
 | `isp_eval_synth_detail` | EXECUTABLE（v0.2，可选发现） | v0.2 新样本工具 | `tools/synth_detail/`、`tests/synth_detail/`；独立 15 例新样本工具，目标缺失时自动跳过，原 `isp_eval_synth` 19 例冻结不变 |
+| `isp_eval_obc` | STATIC（v0.3，可选） | v0.3 `obc` | `isp_eval_eval_obc`；接口由公共层冻结，实现由独占 `src/obc/**` 提供；缺失时 CLI 报不可用 |
+| `isp_eval_lsc` | STATIC（v0.3，可选） | v0.3 `lsc` | `isp_eval_eval_lsc` |
+| `isp_eval_crosstalk` | STATIC（v0.3，可选） | v0.3 `crosstalk` | `isp_eval_eval_crosstalk` |
+| `isp_eval_false_color` | STATIC（v0.3，可选） | v0.3 `false_color` | `isp_eval_eval_false_color` |
+| `isp_eval_pfc` | STATIC（v0.3，可选） | v0.3 `pfc` | `isp_eval_eval_pfc` |
 | `isp_eval` | EXECUTABLE | W1（后续） | CLI（见 §8） |
 | 各测试可执行 | EXECUTABLE | 各自路 | 命名建议 `isp_eval_test_<stream>_<topic>`；CTest 名加前缀 `contract.`/`io.`/`3dnr.`/`hdrwdr.`/`alsc.`/`ccm.`/`demosaic.`/`report.`/`synth.`/`qa.` |
 
@@ -504,6 +519,12 @@ tests/report  tests/synth  tests/synth_detail  tests/qa
 | v0.2 `despike` | `src/despike/**`、`tests/despike/**`、`docs/despike.md` | 同上（`despike` 表项） |
 | v0.2 新样本工具 | `tools/synth_detail/**`、`tests/synth_detail/**`、`docs/synth_detail.md` | 原 `tools/synth/**`、`tests/synth/**` 与 19 例冻结历史不变；目标 `isp_eval_synth_detail` 可选发现 |
 | v0.2 QA detail | `tests/qa_detail/**`、`docs/qa_detail.md` | 通过 `tests/qa/CMakeLists.txt` 可选接入；15 正常例 + 25 负例运行，不改已有 QA 断言 |
+| v0.3 `obc` | `src/obc/**`、`tests/obc/**`、`docs/obc.md` | 公共头（重点 `analysis.h`/`types.h`）、`docs/contract.md` §3、§11、`docs/next.md` |
+| v0.3 `lsc` | `src/lsc/**`、`tests/lsc/**`、`docs/lsc.md` | 同上（`lsc` 表项） |
+| v0.3 `crosstalk` | `src/crosstalk/**`、`tests/crosstalk/**`、`docs/crosstalk.md` | 同上（`crosstalk` 表项） |
+| v0.3 `false_color` | `src/false_color/**`、`tests/false_color/**`、`docs/false_color.md` | 同上（`false_color` 表项） |
+| v0.3 `pfc` | `src/pfc/**`、`tests/pfc/**`、`docs/pfc.md` | 同上（`pfc` 表项） |
+| v0.3 光学样本/QA | `tools/synth_optics/**`、`tests/synth_optics/**`、`tests/qa_optics/**` | 已合入 16 例光学样本、独立像素自检与 16 正常例 + 29 负例 QA 验收；目录仍按可选发现 |
 
 禁止：改公共头/顶层 CMake/docs/contract.md/README；改他人独占目录；向项目外写入；联网/下载/安装；创建远端/push。公共头已冻结，遇到确实缺接口，报告 W1 而不是各自扩展。
 
@@ -570,3 +591,30 @@ isp_eval_status isp_eval_eval_<id>(const isp_eval_eval_input *input,
 - 单帧 NV12 是必需的最低输入；未实现多帧时收到多帧必须返回 `UNVERIFIED`（原因说明），非 NV12 返回 `UNVERIFIED`；缺 `guard` 时副作用 `UNMEASURED`（目标改善最终 `UNVERIFIED`/`side_effect_not_measured`），缺 `primary`/ROI 越界/开关未确认/A-B 不匹配按既有 pair reader 规则转 `UNVERIFIED`。不得空实现、占位常数、复制帧、强行成功或以控制 API 冒充画质提升。
 - 分析器只依赖 `isp_eval_core`，CMake 目标名固定 `isp_eval_<id>`；其目录内 `CMakeLists.txt` 调用 `isp_eval_enable_warnings` 并保持零告警。顶层与 CLI 通过 `ISP_EVAL_MODULE_STREAMS` 自动登记；可选目录缺失时其他模块可用，CLI 对缺失库诚实报错。
 - v0.2 已合入独立新样本生成器 `isp_eval_synth_detail`（`tools/synth_detail/`、`tests/synth_detail/`）与独立 QA detail 验收（`tests/qa_detail/`、`docs/qa_detail.md`）；原 `isp_eval_synth` 19 例冻结并仅保留历史回归/兼容性意义，后续拆分方案与 40 族路线图见 `docs/next.md`。
+
+---
+
+## 11. v0.3 兼容扩展接口（`obc` / `lsc` / `crosstalk` / `false_color` / `pfc`）
+
+公共层冻结标识、枚举、函数原型、模块表与可选目录发现后，v0.3 五项实现已按独占 `src/<id>`、`tests/<id>`、`docs/<id>.md` 合入，光学样本/独立像素检查与 QA optics 亦已合入；产品版本升为 `0.3.0`，`ISP_EVAL_CONTRACT_VERSION` 与清单 schema 均保持 `1`；已有 v0.1/v0.2 模块标识、枚举值、字段、结果模型、报告、测试与 v0.2 发布内容均不变。历史差异（OBC 严重截黑拆分与局部暗阶压缩、`false_color`/`pfc` 边缘几何与色度支撑）已解决并复测通过，不靠放宽阈值或改预期。
+
+| 模块标识 | 枚举（追加） | 求值函数 | 目标库（可选） | 独占实现路径 | 最低输入/ROI/参考 |
+|---|---|---|---|---|---|
+| `obc` | `ISP_EVAL_MODULE_OBC` (12) | `isp_eval_eval_obc` | `isp_eval_obc` | `src/obc/**`、`tests/obc/**`、`docs/obc.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+| `lsc` | `ISP_EVAL_MODULE_LSC` (13) | `isp_eval_eval_lsc` | `isp_eval_lsc` | `src/lsc/**`、`tests/lsc/**`、`docs/lsc.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+| `crosstalk` | `ISP_EVAL_MODULE_CROSSTALK` (14) | `isp_eval_eval_crosstalk` | `isp_eval_crosstalk` | `src/crosstalk/**`、`tests/crosstalk/**`、`docs/crosstalk.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+| `false_color` | `ISP_EVAL_MODULE_FALSE_COLOR` (15) | `isp_eval_eval_false_color` | `isp_eval_false_color` | `src/false_color/**`、`tests/false_color/**`、`docs/false_color.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+| `pfc` | `ISP_EVAL_MODULE_PFC` (16) | `isp_eval_eval_pfc` | `isp_eval_pfc` | `src/pfc/**`、`tests/pfc/**`、`docs/pfc.md` | NV12 单帧；≥1 `primary` + ≥1 `guard`；无参考 |
+
+函数签名与既有 `isp_eval_eval_3dnr` 完全一致：
+
+```c
+isp_eval_status isp_eval_eval_<id>(const isp_eval_eval_input *input,
+                                   isp_eval_module_result *out,
+                                   isp_eval_error *err);
+```
+
+- **仅输出域**：五模块只评估 OFF/ON 输出帧上可观测的现象与副作用（如输出黑位、均匀性、格纹伪影、假彩/彩边、紫边及其 guard 保留区）；**不得表述为已经认证 RAW 内部 OBC/LSC/串扰/去伪彩/PFC 处理、寄存器、标定或增益变化**。输入为 schema 1 单帧 NV12（`frame_count=1, warmup_frames=0`）与既有 `primary`/`guard` 两类 ROI，不新增清单键、参考 kind、ROI role 或报告字段。
+- **未提供模块不得当成功**：若 `isp_eval_<id>` 可选库缺失，顶层构建跳过对应目录，CLI 模块表中 `ISP_EVAL_CLI_HAVE_<ID>=0`，运行对应 manifest 必须明确报 `is not available in this build (missing module library)` 并退出 3、不写报告；不得静默成功、不得用空实现/占位数据/复制帧或硬编码改善。缺少有效信息、非 NV12、多帧、缺 ROI/开关未确认/A-B 不匹配均须明确 `UNVERIFIED`+原因。
+- **目录与目标发现**：顶层 `ISP_EVAL_MODULE_STREAMS` 已追加 `obc`/`lsc`/`crosstalk`/`false_color`/`pfc`（自动纳入存在的 `src/<id>`/`tests/<id>`），并可选发现 `tools/synth_optics`、`tests/synth_optics`、`tests/qa_optics`；这些目录现均已合入，目录缺失时仍安全跳过且不影响既有验收。
+- **公共层与 QA 验证**：`tests/contract/test_v03_contract.c`（`contract_v03_modules`）验证新增标识/枚举/映射与 schema 1 清单可解析；`tests/cli/test_cli_v03.c`（`cli.v03_modules`）验证未提供模块时 CLI 诚实失败且旧模块可用；`tests/synth_optics`（10 项）与 `tests/qa_optics`（16 正常例 + 29 负例运行）已合入，全量 **CTest 122/122 通过、0 skipped**，全部 50 个合成样本与 67 个负例（13 旧 QA + 25 detail + 29 optics）已实跑核对。

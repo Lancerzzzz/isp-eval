@@ -111,5 +111,23 @@ isp_eval_status isp_eval_eval_dpc(const isp_eval_eval_input *input, isp_eval_mod
                                   isp_eval_error *err);
 isp_eval_status isp_eval_eval_despike(const isp_eval_eval_input *input, isp_eval_module_result *out,
                                       isp_eval_error *err);
+/*
+ * v0.3 frozen evaluator entry points (same signature as existing evaluators;
+ * each module owns src/<id>, tests/<id>, docs/<id>.md and CMake target
+ * isp_eval_<id>). First scope is output-domain single-frame NV12 with
+ * primary+guard ROIs; these evaluators cannot certify RAW-internal behavior.
+ * Unavailable optional libraries stay absent and CLI reports them as
+ * unavailable instead of treating them as success.
+ */
+isp_eval_status isp_eval_eval_obc(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                  isp_eval_error *err);
+isp_eval_status isp_eval_eval_lsc(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                  isp_eval_error *err);
+isp_eval_status isp_eval_eval_crosstalk(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                        isp_eval_error *err);
+isp_eval_status isp_eval_eval_false_color(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                          isp_eval_error *err);
+isp_eval_status isp_eval_eval_pfc(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                  isp_eval_error *err);
 
 #endif /* ISP_EVAL_ANALYSIS_H */

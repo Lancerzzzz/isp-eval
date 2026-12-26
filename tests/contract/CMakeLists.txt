@@ -25,3 +25,21 @@ endforeach()
 isp_eval_enable_warnings(isp_eval_contract_next_test)
 
 add_test(NAME contract_next_modules COMMAND isp_eval_contract_next_test)
+
+add_executable(isp_eval_contract_v03_test test_v03_contract.c)
+target_link_libraries(isp_eval_contract_v03_test PRIVATE isp_eval_core)
+if(TARGET isp_eval_io)
+    target_link_libraries(isp_eval_contract_v03_test PRIVATE isp_eval_io)
+    target_compile_definitions(isp_eval_contract_v03_test PRIVATE ISP_EVAL_TEST_HAVE_IO=1)
+endif()
+foreach(v03_module obc lsc crosstalk false_color pfc)
+    string(TOUPPER "${v03_module}" v03_module_upper)
+    if(TARGET isp_eval_${v03_module})
+        target_link_libraries(isp_eval_contract_v03_test PRIVATE isp_eval_${v03_module})
+        target_compile_definitions(isp_eval_contract_v03_test PRIVATE
+            "ISP_EVAL_TEST_HAVE_${v03_module_upper}=1")
+    endif()
+endforeach()
+isp_eval_enable_warnings(isp_eval_contract_v03_test)
+
+add_test(NAME contract_v03_modules COMMAND isp_eval_contract_v03_test)

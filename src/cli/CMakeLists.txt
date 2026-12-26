@@ -60,6 +60,11 @@ if(NOT DEFINED ISP_EVAL_MODULE_STREAMS)
         sharpness
         dpc
         despike
+        obc
+        lsc
+        crosstalk
+        false_color
+        pfc
     )
 endif()
 foreach(module_stream IN LISTS ISP_EVAL_MODULE_STREAMS)

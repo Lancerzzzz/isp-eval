@@ -40,6 +40,21 @@
 #ifndef ISP_EVAL_CLI_HAVE_DESPIKE
 #define ISP_EVAL_CLI_HAVE_DESPIKE 0
 #endif
+#ifndef ISP_EVAL_CLI_HAVE_OBC
+#define ISP_EVAL_CLI_HAVE_OBC 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_LSC
+#define ISP_EVAL_CLI_HAVE_LSC 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_CROSSTALK
+#define ISP_EVAL_CLI_HAVE_CROSSTALK 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_FALSE_COLOR
+#define ISP_EVAL_CLI_HAVE_FALSE_COLOR 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_PFC
+#define ISP_EVAL_CLI_HAVE_PFC 0
+#endif
 #ifndef ISP_EVAL_CLI_HAVE_REPORT
 #define ISP_EVAL_CLI_HAVE_REPORT 0
 #endif
@@ -85,6 +100,16 @@ static void print_error(const char *message)
 #define ISP_EVAL_CLI_FN_DPC_1 isp_eval_eval_dpc
 #define ISP_EVAL_CLI_FN_DESPIKE_0 NULL
 #define ISP_EVAL_CLI_FN_DESPIKE_1 isp_eval_eval_despike
+#define ISP_EVAL_CLI_FN_OBC_0 NULL
+#define ISP_EVAL_CLI_FN_OBC_1 isp_eval_eval_obc
+#define ISP_EVAL_CLI_FN_LSC_0 NULL
+#define ISP_EVAL_CLI_FN_LSC_1 isp_eval_eval_lsc
+#define ISP_EVAL_CLI_FN_CROSSTALK_0 NULL
+#define ISP_EVAL_CLI_FN_CROSSTALK_1 isp_eval_eval_crosstalk
+#define ISP_EVAL_CLI_FN_FALSE_COLOR_0 NULL
+#define ISP_EVAL_CLI_FN_FALSE_COLOR_1 isp_eval_eval_false_color
+#define ISP_EVAL_CLI_FN_PFC_0 NULL
+#define ISP_EVAL_CLI_FN_PFC_1 isp_eval_eval_pfc
 
 typedef isp_eval_status (*isp_eval_cli_eval_fn)(const isp_eval_eval_input *, isp_eval_module_result *,
                                                 isp_eval_error *);
@@ -107,7 +132,12 @@ typedef struct cli_module_entry {
     X(ISP_EVAL_MODULE_CHROMA_NR, CHROMA_NR, CHROMA_NR, "isp_eval_chroma_nr")                          \
     X(ISP_EVAL_MODULE_SHARPNESS, SHARPNESS, SHARPNESS, "isp_eval_sharpness")                          \
     X(ISP_EVAL_MODULE_DPC, DPC, DPC, "isp_eval_dpc")                                                  \
-    X(ISP_EVAL_MODULE_DESPIKE, DESPIKE, DESPIKE, "isp_eval_despike")
+    X(ISP_EVAL_MODULE_DESPIKE, DESPIKE, DESPIKE, "isp_eval_despike")                                  \
+    X(ISP_EVAL_MODULE_OBC, OBC, OBC, "isp_eval_obc")                                                  \
+    X(ISP_EVAL_MODULE_LSC, LSC, LSC, "isp_eval_lsc")                                                  \
+    X(ISP_EVAL_MODULE_CROSSTALK, CROSSTALK, CROSSTALK, "isp_eval_crosstalk")                          \
+    X(ISP_EVAL_MODULE_FALSE_COLOR, FALSE_COLOR, FALSE_COLOR, "isp_eval_false_color")                  \
+    X(ISP_EVAL_MODULE_PFC, PFC, PFC, "isp_eval_pfc")
 
 #define ISP_EVAL_CLI_MODULE_ENTRY(module_, fn_tag, have_tag, library_)                                \
     {                                                                                                 \
