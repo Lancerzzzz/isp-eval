@@ -140,19 +140,19 @@ module,metric_id,label,role,direction,unit,a_value,b_value,delta,valid,invalid_r
 `err == NULL` 时所有错误仍以返回状态表达，不会解引用空指针。成功时不强制清空调用方的
 `err`（契约要求调用方调用前 `isp_eval_error_clear`）。
 
-## 7. 测试与 W2 集成预留
+## 7. 测试与可选文件源依赖
 
 `tests/report/CMakeLists.txt`：
 
 - 测试目标 `isp_eval_test_report`（源 `test_report.c`），通过编译定义注入
   `ISP_EVAL_REPORT_TEST_BINDIR="${CMAKE_CURRENT_BINARY_DIR}"`；所有临时文件只写到该构建目录内并自清理。
-- 若 `TARGET isp_eval_io` 存在（W2 合入后）→ 直接链接真实 `isp_eval_io`。
-- 若 `isp_eval_io` 尚未合入（当前分支）→ 仅测试范围编译 `tests/report/fake_file_source.c`
+- 若 `TARGET isp_eval_io` 存在（当前全量构建已合入）→ 直接链接真实 `isp_eval_io`。
+- 若局部裁剪构建中不存在 `isp_eval_io` → 仅测试范围编译 `tests/report/fake_file_source.c`
   为 `isp_eval_report_test_fake_io` 静态库并链接测试可执行；它是独立的极简内存假源，
-  **不是** W2 实现，不复制 W2 代码、不链入 `isp_eval_report`、CLI 或任何生产目标。
-  W2 合入后该分支自动失效，无需改动报告代码或测试代码。
+  **不是** `isp_eval_io` 实现，不复制其代码、不链入 `isp_eval_report`、CLI 或任何生产目标。
+  真实 `isp_eval_io` 存在时该分支自动失效，无需改动报告代码或测试代码。
 - 测试夹具严格遵循契约文件格式（NV12 精确文件大小、行填充、范围/矩阵；PPM P6 精确头与载荷），
-  因而同一套测试既能在当前假源上通过，也能在 W2 真实文件源上通过。
+  因而同一套测试既能在假源上通过，也能在真实文件源上通过（当前全量构建使用真实 `isp_eval_io`）。
 - CTest 名称前缀 `report.`，共 7 个主题：
 
 | CTest | 覆盖 |
@@ -171,20 +171,20 @@ module,metric_id,label,role,direction,unit,a_value,b_value,delta,valid,invalid_r
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 ```
 
-本次验证：GNU 8.1.0 + Ninja，C11 无扩展，`-Wall -Wextra -Wpedantic` 零告警；
-CTest `8/8` 通过（`contract_core` + 7 个 `report.*`）。
+历史交付验证（v0.1 基线）：GNU 8.1.0 + Ninja，C11 无扩展，`-Wall -Wextra -Wpedantic` 零告警；
+当时 CTest `8/8` 通过（`contract_core` + 7 个 `report.*`）。当前 v0.5.0 全量干净构建零告警、CTest 242/242 通过，`report.*` 7 项均实际执行。
 
-## 8. 与其他路的联调注意
+## 8. 与其他模块的集成约定
 
 - **W1 CLI**：按契约流程加载 manifest → 打开 A/B 与参考源 → 求值 → 调用
   `isp_eval_report_write(&manifest, &result, &options, evaluator_version, &err)`。
   `result` 应是已 `finalize` 的结果；`evaluator_version` 用构建注入版本/git 号且非空；
   `options.output_dir` 由 CLI `--out` 传入（父目录已存在）；`crop_frame_offset` 默认 0。
   CLI 可在报告返回后再关闭自己的源；报告内部自行打开/关闭文件源取同帧，不依赖 CLI 的源状态。
-- **W2 IO**：`src/io` 合入后 `TARGET isp_eval_io` 自动启用，`isp_eval_report` 与
-  `tests/report` 自动改为链接真实实现，测试假源不再编译。报告假定 `manifest->arm_a.path` /
-  `arm_b.path` 为已解析路径（W2 载入器已规范化），且文件源遵守 `source.h` 所有权/流式契约
-  （`get_info`/`reset`/`next`/`close`）。当前测试夹具已验证文件布局与契约一致。
+- **W2 IO / 可选文件源**：当前全量构建 `TARGET isp_eval_io` 存在，`isp_eval_report` 与
+  `tests/report` 直接链接真实实现，测试假源不编译；局部裁剪缺失 `isp_eval_io` 时才回退假源。
+  报告假定 `manifest->arm_a.path` / `arm_b.path` 为已解析路径（由 `isp_eval_io` 载入器规范化），
+  且文件源遵守 `source.h` 所有权/流式契约（`get_info`/`reset`/`next`/`close`）。当前测试夹具已验证文件布局与契约一致。
 - **W3–W7**：报告只读取 `manifest` 与已冻结的 `result` 结构，不依赖模块内部；`side_effect_note`、
   `verdict_reason`、`invalid_reason` 文本应清晰且单行（摘要也会把控制字符替换为空格）。
 - **W9/W10**：合成样本必须保持 `provenance=synthetic_selfcheck`，报告会自动写合成专用

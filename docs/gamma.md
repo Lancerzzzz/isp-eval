@@ -3,7 +3,7 @@
 本文档冻结 `src/gamma` 中 `isp_eval_eval_gamma` 的输入约定、ROI 语义、指标定义、经验阈值、判定规则、防误判约束与测试夹具。
 实现位于 `src/gamma/gamma.c`，测试位于 `tests/gamma/test_gamma.c`，构建目标为 `isp_eval_gamma` / `isp_eval_test_gamma`，CTest 名为 `gamma.positive`、`gamma.reference`、`gamma.stride`、`gamma.abnormal`。
 
-本模块遵循 `docs/contract.md`（contract = 1 / manifest schema = 1）与 `docs/next.md` §7，只写入自己的独占路径 `src/gamma/**`、`tests/gamma/**`、`docs/gamma.md`。
+本模块遵循 `docs/contract.md`（contract = 1 / manifest schema = 1）与 `docs/next.md` §2，只写入自己的独占路径 `src/gamma/**`、`tests/gamma/**`、`docs/gamma.md`。
 
 **边界声明（重要）**：本模块是**输出域、目标参考驱动的单帧离线评估器**，不是 ISP，也不是 RAW 标定工具。它只读取同源单帧 NV12 的 A/B **输出**与 `valid=yes` 的 PPM 目标 Gamma 响应参考，比较灰阶坡道相对目标曲线的误差，并检查灰阶反转、剪切、色带、颜色副作用。它不读取 RAW/Bayer、不推断或认证内部 Gamma 模块、LUT、寄存器、标定或设备闭环；本文全部阈值均为**项目经验值，不是行业标准或真机画质验收门限**。`provenance` 由清单/报告区分，合成样本仅用于工具链路与判定规则自检。
 

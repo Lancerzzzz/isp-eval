@@ -176,24 +176,11 @@ else:
 - **定位**：源 4 帧、`start_frame=2, frame_count=1, warmup_frames=0`，其余帧极端内容，只分析第 2 帧且指标与单帧场景一致；通过 `warmup_frames!=0` 拒绝路径覆盖预热元数据。
 - **双 stride 与边界**：A 使用 `stride_y=76, stride_uv=72`、B 使用 `stride_y=72, stride_uv=68`（均与宽 64 不同），Y 填充位与 UV 全填哨兵字节、ROI 外亮度与紧凑版不同，6 项指标 A/B 与紧凑 stride 结果逐项一致到 `1e-12`；另测右下角 primary `(56,40,8,8)`（亮 100、暗 80 两个离群点）与右边界 guard `(40,0,24,24)` 在宽 stride 下正确统计且不越界读。
 
-### 6.1 本机临时自测记录
+### 6.1 构建与集成验证（含历史临时自测）
 
-因当前冻结公共头尚未含 `ISP_EVAL_MODULE_DESPIKE` 枚举与 `isp_eval_eval_despike` 声明、顶层固定子目录列表也由集成人更新，本路按协调约定在**忽略的 `build/` 下**放置临时公共头副本（仅用于本地编译，不提交、不改仓库 `include/` 或顶层 CMake）：
+合入公共接口提交前，曾在被忽略的 `build/` 下使用临时公共头副本编译自测（GCC 8.1.0，`-std=c11 -Wall -Wextra -Wpedantic -Werror` 零告警，`despike test: 285 checks passed`）；临时头副本仅用于当时本地验证、未提交，现已不再需要。
 
-```powershell
-# 临时 build 兼容头仅存在于 build/local_defects/include/isp_eval/
-gcc -std=c11 -Wall -Wextra -Wpedantic -Werror -O2 \
-  -I build/local_defects/include -I include \
-  src/core/types.c src/core/error.c src/core/frame.c src/core/roi.c \
-  src/core/metric.c src/core/source.c src/core/pair.c src/core/analysis.c \
-  src/despike/despike.c tests/despike/test_despike.c \
-  -o build/local_defects/despike_test.exe -lm
-.\build\local_defects\despike_test.exe
-```
-
-本机 GCC 8.1.0 临时头自测：0 告警（`-Werror`），`despike test: 285 checks passed`。
-
-合入公共接口提交 `9dfd40c` 后已用**真实公共头与顶层构建**复核：`include/isp_eval/types.h` 提供 `ISP_EVAL_MODULE_DESPIKE = 11`，`include/isp_eval/analysis.h` 提供一致签名的 `isp_eval_eval_despike`，顶层 `CMakeLists.txt` 的 `ISP_EVAL_MODULE_STREAMS` 自动挂载 `src/despike` 与 `tests/despike`；执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Clean`，全量 87 个构建步骤零告警，CTest `75/75` 通过（含 `despike.analysis` 与 `cli.next_modules`）。临时 `build/` 兼容头仅存在于忽略目录，未提交；实现和测试未硬编码枚举数值。
+合入公共接口后已用**真实公共头与顶层构建**复核：`include/isp_eval/types.h` 提供 `ISP_EVAL_MODULE_DESPIKE = 11`，`include/isp_eval/analysis.h` 提供一致签名的 `isp_eval_eval_despike`，顶层 `CMakeLists.txt` 的 `ISP_EVAL_MODULE_STREAMS` 自动挂载 `src/despike` 与 `tests/despike`；当时执行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Clean`，全量 87 个构建步骤零告警，CTest `75/75` 通过（历史记录；当前 v0.5.0 全量干净构建零告警、CTest 242/242 通过，含 `despike.analysis` 与既有模块/QA 回归）。实现和测试未硬编码枚举数值。
 
 ---
 

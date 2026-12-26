@@ -3,7 +3,7 @@
 本文档冻结 `src/contrast_brightness` 中 `isp_eval_eval_contrast_brightness` 的输入约定、ROI 语义、指标定义、经验阈值、判定规则、防误判约束与测试夹具。
 实现位于 `src/contrast_brightness/contrast_brightness.c`，测试位于 `tests/contrast_brightness/test_contrast_brightness.c`，构建目标为 `isp_eval_contrast_brightness` / `isp_eval_test_contrast_brightness`，CTest 名为 `contrast_brightness.positive`、`contrast_brightness.reference`、`contrast_brightness.stride`、`contrast_brightness.abnormal`。
 
-本模块遵循 `docs/contract.md`（contract = 1 / manifest schema = 1）与 `docs/next.md` §7，只写入自己的独占路径 `src/contrast_brightness/**`、`tests/contrast_brightness/**`、`docs/contrast_brightness.md`。
+本模块遵循 `docs/contract.md`（contract = 1 / manifest schema = 1）与 `docs/next.md` §2，只写入自己的独占路径 `src/contrast_brightness/**`、`tests/contrast_brightness/**`、`docs/contrast_brightness.md`。
 
 **边界声明（重要）**：本模块是**输出域、目标参考驱动的单帧离线评估器**，不是 ISP，也不是 RAW 标定工具。它只读取同源单帧 NV12 的 A/B **输出**与 `valid=yes` 的 PPM 目标参考，比较 A/B 相对目标明暗/对比/明度映射的误差及 guard 副作用。它不读取 RAW/Bayer、不推断或认证内部对比度/亮度/明度模块、寄存器、标定表、增益或设备闭环；本文全部阈值均为**项目经验值，不是行业标准或真机画质验收门限**。`provenance` 由清单/报告区分，合成样本仅用于工具链路与判定规则自检。
 

@@ -268,7 +268,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -BuildDir 
 2. 公共头 `include/isp_eval/analysis.h` 已声明 `isp_eval_eval_sharpness`，`include/isp_eval/types.h` 已冻结 `ISP_EVAL_MODULE_SHARPNESS = 9`，`src/core/types.c` 已把 token `"sharpness"` 与枚举互转；`src/cli/cli_main.c` 模块表已把 `ISP_EVAL_MODULE_SHARPNESS` 分派到 `isp_eval_eval_sharpness` 并链接 `isp_eval_sharpness`。模块实现直接 `#include "isp_eval/analysis.h"`，无本地兼容头/占位宏。
 3. 提交的独占文件清单：`src/sharpness/CMakeLists.txt`、`src/sharpness/sharpness.c`、`tests/sharpness/CMakeLists.txt`、`tests/sharpness/test_sharpness.c`、`docs/sharpness.md`（最初的本地占位头 `src/sharpness/sharpness.h` 已在合入真实公共头后删除，不保留临时兼容层）。
 
-### 8.4 `edbd6a0` `synthetic_sharpness_sidefx` 复现与结论（样本 ROI 对齐问题）
+### 8.4 历史记录：`synthetic_sharpness_sidefx` 复现与结论（样本 ROI 对齐问题，已关闭）
+
+> **历史状态说明**：本节保留早期基线上旧夹具的 ROI 污染诊断与修正建议用于追溯；后续 `tools/synth_detail` 夹具已按下方第 2 条“窄边过冲”方案修正，当前真实 CLI 对三个 sharpness 样本的结果见 [`synth_detail.md`](synth_detail.md) §4.3（`synthetic_sharpness_sidefx` 为 `improved_with_cost`/`cost`，而非本节记录的旧输出 `unverified`）。以下命令、数值与建议仅代表当时复现阶段。
 
 在 `edbd6a0` 基线上按真实 CLI 复现（生成物与报告只写入 `build/repro-detail/`、`build/repro-fix/`，均为 gitignored）：
 
@@ -293,9 +295,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -BuildDir 
 
 - A 的 ROI 内平台对比 = 184−72 = 112；B 的 ROI 内平台对比 = 220−72 = 148（Δ=+36，32.1%）；ROI 内过冲/下冲是相对 ROI 内平台 220/72 定义，故均为 0——这不是平台估计器把“ROI 内可取的稳态 184”误算成了局部过冲：ROI 内 8 个亮侧像素全为 220，即使采样整个 ROI 内平台区域中位数仍是 220；不读取 ROI 外就无法看到稳态 184。
 - `edge_contrast` 在 ROI 内确实上升 36 码值（≥12 Y 且 ≥25% 相对），触发 `anti_misjudgment:contrast_inflation` 转 `unverified`，同时 guard 检测到噪声放大 `cost`（0→3.93）。该样本的目标区不满足 §6.1 的 ROI 选择前提（两侧需有平坦稳态平台，推荐 ≥12px；B 高侧 8px 全被过冲占据、A 高平台仅 4px），属于**夹具 ROI 与模块平台定义不对齐（样本污染）**，而非可通过阈值调整修复的误判。
-- 结论：保留现有规则（`anti_misjudgment:contrast_inflation` 与 guard 噪声代价均不改阈值、不按用例名特判），不修改 `tools/synth_detail/` 夹具；本模块对当前 `synthetic_sharpness_sidefx` ROI 的正确输出是 `unverified`+`cost`，不应放行成 `improved_with_cost`。
+- 结论（基于旧夹具）：保留现有规则（`anti_misjudgment:contrast_inflation` 与 guard 噪声代价均不改阈值、不按用例名特判），当时未修改 `tools/synth_detail/` 夹具；旧夹具的正确输出是 `unverified`+`cost`，不应放行成 `improved_with_cost`。该旧诊断/建议已按上文历史状态关闭。
 
-**样本修正建议（仅建议，本次未改夹具；均已在 `build/repro-fix/` 临时副本上用真实 CLI 验证）**：
+**样本修正建议（历史记录；后续夹具已按第 2 条落实；以下数值为当时在 `build/repro-fix/` 临时副本上的真实 CLI 验证）**：
 
 1. **最小修正（保留原宽度 6.4→0.8 与对比 112→112，推荐）**：在 `synth_detail_render.c` 的 sharpness sidefx 分支中，让 B 的 primary 高侧保持稳态 184（x=48..55 改为 184），把过冲/衰减/噪声放入 guard（如 x=56=220 起衰减或保留现有 x=56..63 过冲/衰减、x=64..87 ±7 噪声）；这样 primary 对比保持 112、宽度 6.4→0.8，guard 噪声仍触发 `noise` cost。临时副本 `build/repro-fix/varA_clean_primary` 实测：CLI exit 0，`verdict: improved_with_cost`、`verdict_reason: target_improved_with_side_effect_cost`、`side_effect_note: cost: noise=0.00->3.93`、宽度 6.4→0.8、对比 112→112、过冲/下冲 0。
 2. **若必须在 primary ROI 内体现过冲**：让过冲为紧贴边缘的窄光晕并保留足够稳态高平台，例如 B 仅 x=48=220、x=49..55=184（7px 稳态 184），guard 保持原衰减/噪声。临时副本 `build/repro-fix/varB_narrow_halo` 实测：CLI exit 0，`verdict: improved_with_cost`、`side_effect_note: cost: overshoot=0.321(A=0.000)>=0.08 noise=0.00->3.93`、`edge_overshoot` 0→0.321429、对比 112→112，但 `edge_width_10_90` 变为 6.4→0.605405（过冲会改变 10–90 交点；采用此方案需同步把样本文档中的 B 宽度预期从 0.8 更新为约 0.605）。不建议把 8px 平顶过冲铺满 ROI 亮半区后再在 ROI 外放稳态 184。
@@ -303,9 +305,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -BuildDir 
 
 ---
 
-## 9. 合成样本建议（供后续 W9/QA/集成验收）
+## 9. 合成样本建议（扩展参考）
 
-建议为 sharpness 增加 `provenance = synthetic_selfcheck` 的单帧 NV12 案例（例如 64×48 limited BT.709，`frame_count = 1`，`warmup_frames = 0`；primary ROI 如 `[0,0,48,48]`，guard 平坦噪声区如 `[48,0,16,48]`；边缘纵向/横向均可，两侧平台 ≥12 px，黑 32 / 白 220 或 limited 16/235）：
+当前 `tools/synth_detail` 已提供正例/副作用/无变化三个基础 sharpness 样例；以下为后续扩展案例建议，仍保持 `provenance = synthetic_selfcheck` 的单帧 NV12 约束（例如 64×48 limited BT.709，`frame_count = 1`，`warmup_frames = 0`；primary ROI 如 `[0,0,48,48]`，guard 平坦噪声区如 `[48,0,16,48]`；边缘纵向/横向均可，两侧平台 ≥12 px，黑 32 / 白 220 或 limited 16/235）：
 
 - **正例 `synthetic_sharpness`**：A 边缘斜坡宽约 4–6 px，B 同中心更陡/阶跃（约 0.8–1.6 px）；guard 噪声 A/B 相同。预期 `improved` / `side_effect=clean`。
 - **无变化 `synthetic_sharpness_nochange`**：A、B 完全相同。预期 `no_significant_change` / clean。

@@ -314,7 +314,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Clean
 
 ---
 
-## 8. 合成样本建议（给 W9 / W10）
+## 8. 合成样本建议（扩展参考）
 
 现有 `synthetic_3dnr`（正例）、`synthetic_3dnr_ghost`（拖尾反例）、`synthetic_3dnr_nochange`（无变化反例）已验证满足预期，**无需修改生成器或样本**。若后续扩展 3DNR 合成样本，建议：
 
@@ -324,9 +324,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Clean
 - 副作用反例（拖尾/残影）：让 B 在当前运动之外保留上一帧/前两帧位置残影（同向于前帧对比），使 `guard_lag_residual_coeff >= 0.15`；例如现有 `synthetic_3dnr_ghost` 的 prev Y≈129、prev2 Y≈89 结构。
 - 覆盖 `unverified` 可缺 guard、给静态 guard、全运动无静态控制 guard 或仅新覆盖侧运动；文本/manifest 保持 `provenance = synthetic_selfcheck`。
 
-## 9. 待联调项
+## 9. 当前状态与已知限制
 
-- 本轮已合入本地 `1c0df98`（含 W2 io、W1 CLI/报告、W8 报告、W9 生成器等）并完成真实 CLI 三个 3DNR 案例验证；W3 独占路径（`src/3dnr/**`、`tests/3dnr/**`、`docs/3dnr.md`）之外未改任何文件（含 `README.md` 中 W1 的“已知联调问题”表仍记录旧的 `synthetic_3dnr_ghost` 结论，需由 W1 根据本结果更新 README）。
-- 待 W10 独立 QA 验收时用更新的 `isp_eval_3dnr` 复核三个 3DNR 案例与报告指标列（现为 8 项，新增 `guard_lag_residual_coeff`；`guard_ghost_ratio` 标签更新为运动区差异代理）。
-- 真机数据上复核经验阈值（运动证据、lag 0.15、detail loss、mean shift、freeze）并评估是否接入可选 `ref.motion`（当前契约未要求，本版未接入）；阈值调整须同步文档/测试。
-- 报告侧（W8）展示 8 个指标时确认 `guard_ghost_ratio` 与 `guard_lag_residual_coeff` 的 A=0 定义、无效原因文本与“非直接鬼影率”说明可读；CSV 只输出 `delta=b-a`，不做百分比换算。
+- 历史联调：基线合入后完成真实 CLI 三个 3DNR 案例验证（当时 W3 独占路径之外未改文件）；旧联调问题表已在后续集成中同步更新。当前 v0.5.0 全量干净构建零告警、CTest **242/242 通过**，三个 3DNR 案例均按预期输出（`synthetic_3dnr_ghost` 为 `improved_with_cost`/`cost`），报告 8 项指标（含 `guard_lag_residual_coeff`；`guard_ghost_ratio` 为运动区差异代理）、A=0 定义与“非直接鬼影率”说明及无效原因文本已由回归核对；CSV 只输出 `delta=b-a`，不做百分比换算。
+- 真机数据上仍需复核经验阈值（运动证据、lag 0.15、detail loss、mean shift、freeze）并评估是否接入可选 `ref.motion`（当前契约未要求，本版未接入）；阈值调整须同步文档/测试。

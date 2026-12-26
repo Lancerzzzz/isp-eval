@@ -212,7 +212,7 @@ else:
 先以 `build/` 下临时独立 CMake 工程（GCC 8.1.0 + Ninja，C11，`-Wall -Wextra -Wpedantic`）纳入 `src/core`、`src/luma_nr`、`src/chroma_nr` 与两路测试独立验证（临时文件均在 gitignore 的 `build/` 内，不入库）；合并公共冻结基线 `9dfd40c` 后，再以仓库 `scripts/build.ps1 -BuildDir build/nr-full -Clean` 完成真实公共头/顶层/CLI 全量验证：
 
 - 独立构建：Configure/Build 零告警；`luma_nr.analysis` CTest 通过；直接运行 `isp_eval_test_luma_nr.exe` 输出 `luma_nr: 277 checks passed`。
-- 全量构建（合并 `9dfd40c` 后）：顶层自动登记 `src/luma_nr` 与 `tests/luma_nr`，零告警构建通过；CTest `75/75` 全绿（含 `luma_nr.analysis`、`contract_next_modules`、`cli.next_modules` 与既有 6 模块/报告/QA 测试；`sharpness`/`dpc`/`despike` 目录尚未落地，CLI 对其诚实报不可用，不影响本模块）。
+- 全量构建（公共基线合并后的历史记录）：顶层自动登记 `src/luma_nr` 与 `tests/luma_nr`，零告警构建通过；当时 CTest `75/75` 全绿（含 `luma_nr.analysis`、`contract_next_modules`、`cli.next_modules` 与既有 6 模块/报告/QA 测试）。当前 v0.5.0 全量干净构建零告警、CTest 242/242 通过，`sharpness`/`dpc`/`despike` 均已合入并可用。
 - CLI 真实文件源冒烟（`build/nr-e2e` 临时生成的 32×24 NV12 单帧与 schema 1 清单，`module = luma_nr`）：退出码 0，`summary.txt` 写出 `module: luma_nr`、`verdict: improved`、`verdict_reason: target_improved`、`side_effect: clean`；`primary_detrended_noise` A=3.0195→B=0.810821 Y code（delta=-2.20868），`guard_detail_gradient` 85.6916→85.5018（note `detail_loss=0.2%(<20%)`），5 项指标、CSV 与局部图均正常写出。
 
 `src/luma_nr/CMakeLists.txt` 构建静态库 `isp_eval_luma_nr` 并 `PUBLIC` 链接 `isp_eval_core`，非 Windows 平台为 `sqrt` 追加 `m`；`tests/luma_nr/CMakeLists.txt` 挂载 `isp_eval_test_luma_nr` 并注册 CTest `luma_nr.analysis`。所有目标调用 `isp_eval_enable_warnings`。
@@ -227,8 +227,8 @@ else:
 
 ---
 
-## 9. 待联调项
+## 9. 当前状态与已知限制
 
-1. **样本/QA 联调**：公共枚举、清单 token、顶层登记、CLI 调度与报告写出已随公共基线 `9dfd40c` 及本模块内存/CLI 冒烟验证通过；W9 合成样本尚未包含 `luma_nr` 专用案例，W10 独立 QA 尚未加入 `luma_nr` 正反例/文件链回归，需由相应并行任务补齐，重点复核 `primary_not_flat`、`primary_clipped`、`primary_too_small`、`no_texture_evidence`、`missing_roi:guard`、`anti_misjudgment:primary_mean_shift` 在报告/CSV 中的可读性。
+1. **样本/QA 联调（已完成）**：公共枚举、清单 token、顶层登记、CLI 调度与报告写出已随公共基线及本模块内存/CLI 冒烟验证通过；`isp_eval_synth_detail` 已包含 `luma_nr` 合成样本，W10 独立 QA 与全量回归已覆盖 `primary_not_flat`、`primary_clipped`、`primary_too_small`、`no_texture_evidence`、`missing_roi:guard`、`anti_misjudgment:primary_mean_shift` 在报告/CSV 中的可读性；当前 v0.5.0 全量 CTest 242/242 通过。
 2. **真机阈值复核**：`24.0 Y code` 平坦度上限、`2.0 Y code` 均值漂移、`20%`/`0.5 Y code` 细节损失与 `0.05`/`0.25`/`10%` 目标带均为项目经验值，需按真机场景/噪声水平复核并同步文档与测试。
 3. **单帧限制**：当前仅支持 `frame_count == 1`；多帧序列返回 `UNVERIFIED`（`unsupported_frame_count`），如需多帧平均/时域 NR 支持另行扩展契约与实现。

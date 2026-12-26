@@ -212,7 +212,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1
 - 当时 v0.1 基线（历史记录）：`ctest --test-dir build/dev --output-on-failure` 30/30 通过（contract、cli、io、3dnr、hdrwdr、alsc、ccm、demosaic、report 7 项、synth 6 项）；`synth.selfcheck` 输出 `synth selfcheck: 1976 checks, 0 failures`。当前 v0.5.0 全量干净构建零告警、CTest **242/242 通过、0 skipped**。
 - 生成结果示例命令：`build\dev\tools\synth\isp_eval_synth.exe --out samples\generated`（`samples/generated/` 被 `.gitignore` 忽略，不入库）。
 
-### 6.1 本次联调修复记录（基线 1c0df98；只改 W9 独占文件）
+### 6.1 联调修复记录（历史）
 
 **独立查证（修改前生成样本 + 实际 CLI 回放 + 像素/源码核对）**：
 

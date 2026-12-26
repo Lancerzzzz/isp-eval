@@ -1,6 +1,6 @@
 # Temperature Compensation 评估器（v0.4 / `isp_eval_eval_temperature_compensation`）冻结分析定义
 
-本文档冻结 `src/temperature_compensation` 中 `isp_eval_eval_temperature_compensation` 的输入约束、冷→热时序比较、流式算法、指标定义、阈值、副作用检查、防误判规则与已知局限。实现位于 `src/temperature_compensation/temperature_compensation.c`，测试位于 `tests/temperature_compensation/test_temperature_compensation.c`。公共头、顶层 CMake、清单 schema、契约与其它模块目录均未改动；接口遵循 `docs/contract.md` §12、`docs/next.md` §7 与 `include/isp_eval/*.h`。本文档中的全部阈值均为**项目内部经验值，不是行业标准或真实 ISP 验收规范**。
+本文档冻结 `src/temperature_compensation` 中 `isp_eval_eval_temperature_compensation` 的输入约束、冷→热时序比较、流式算法、指标定义、阈值、副作用检查、防误判规则与已知局限。实现位于 `src/temperature_compensation/temperature_compensation.c`，测试位于 `tests/temperature_compensation/test_temperature_compensation.c`。公共头、顶层 CMake、清单 schema、契约与其它模块目录均未改动；接口遵循 `docs/contract.md` §12、`docs/next.md` §2 与 `include/isp_eval/*.h`。本文档中的全部阈值均为**项目内部经验值，不是行业标准或真实 ISP 验收规范**。
 
 > 定位声明：本模块是**离线、输出域、文件级**时序评估器，只比较同源 NV12 A/B 序列在冷→热帧序下相对外部稳定目标 PPM 的漂移与误差，并检查 `color_guard` 保护区副作用。它**不**读取 RAW、**不**读取设备温度传感器/温度码、**不**把任何像素值或清单文本换算为摄氏度，也**不**控制或验证温补闭环收敛、设备遥测或实机画质收益。`source_frames`、`exposure_group`、`arm_a_config`、`arm_b_config` 仅作为可追溯元数据，绝不作为结构化温度真值。
 

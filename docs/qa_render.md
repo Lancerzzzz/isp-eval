@@ -21,7 +21,7 @@
 
 冻结表位于 `tests/qa_render/qa_render_expected.c`，由 `qa_render.expected_table` 校验
 （9 模块、27 用例、9/9/9 行为分布、94 次负例清单）。真值来自 `docs/contract.md` §12 与
-`docs/next.md` §7，不从求值器/CLI 输出反推；case_id 固定命名：
+`docs/next.md` §2，不从求值器/CLI 输出反推；case_id 固定命名：
 
 - 正面：`synthetic_<id>` → `improved / clean / target_improved`
 - 副作用反例：`synthetic_<id>_sidefx` → `improved_with_cost / cost / target_improved_with_side_effect_cost`

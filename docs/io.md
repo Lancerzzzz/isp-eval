@@ -186,7 +186,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 # CodeBlocks MinGW GCC，执行 cmake --build 与 ctest --output-on-failure
 ```
 
-本次交付验证（干净构建）：GNU 8.1.0 / C11 无扩展 / `-Wall -Wextra -Wpedantic`
+历史交付验证（v0.1 基线干净构建）：GNU 8.1.0 / C11 无扩展 / `-Wall -Wextra -Wpedantic`
 零告警；`contract_core` 与 `io.manifest`、`io.source`、`io.pair`、
 `io.pair_from_other_cwd` 全部通过（`ctest` 5/5；直接运行检查数分别为
 `io.manifest` 802、`io.source` 799、`io.pair` 138、`io.pair_from_other_cwd` 15）。
@@ -194,11 +194,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 ## 5. 联调与已知限制
 
 - 未改动冻结契约/公共头/顶层 CMake；`isp_eval_io` 目标名与目录挂载符合契约 §7。
-  后续 CLI（W1）负责按清单调用本路 `isp_eval_manifest_load_file`、
-  `isp_eval_file_source_open` 打开 A/B 及 `present && valid` 参考、再统一关闭；
-  W8 报告可用本路文件源按同帧重开臂文件。源打开/配对失败到 `UNVERIFIED` 的
-  文本转换由 CLI/模块求值器按契约完成（本路只返回 `IO/FORMAT/...` 与带前缀的
-  配对错误信息）。
+  CLI 已按契约调用本模块 `isp_eval_manifest_load_file`、`isp_eval_file_source_open`
+  打开 A/B 及 `present && valid` 参考并在结束后统一关闭；`isp_eval_report` 用本模块文件源按同帧重开臂文件。
+  源打开/配对失败到 `UNVERIFIED` 的文本转换由 CLI/模块求值器按契约完成（本模块只返回
+  `IO/FORMAT/...` 与带前缀的配对错误信息）。
 - 与契约一致，清单载入器不检查媒体文件是否存在、ROI 是否越界、序列是否越界；
   这些在 `isp_eval_file_source_open` / `isp_eval_pair_reader_open` 检出。
 - 解析器不硬编码任何演示样本或内置清单；所有媒体数据均由调用方/测试运行时生成。

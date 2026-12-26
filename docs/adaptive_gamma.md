@@ -1,6 +1,6 @@
 # Adaptive Gamma 评估器（v0.4 / `isp_eval_eval_adaptive_gamma`）冻结分析定义
 
-本文档冻结 `src/adaptive_gamma` 中 `isp_eval_eval_adaptive_gamma` 的输入约束、目标匹配、流式算法、指标定义、阈值、副作用检查、防误判规则与已知局限。实现位于 `src/adaptive_gamma/adaptive_gamma.c`，测试位于 `tests/adaptive_gamma/test_adaptive_gamma.c`。公共头、顶层 CMake、清单 schema、契约与其它模块目录均未改动；接口遵循 `docs/contract.md` §12、`docs/next.md` §7 与 `include/isp_eval/*.h`。本文档中的全部阈值均为**项目内部经验值，不是行业标准或真实 ISP 验收规范**。
+本文档冻结 `src/adaptive_gamma` 中 `isp_eval_eval_adaptive_gamma` 的输入约束、目标匹配、流式算法、指标定义、阈值、副作用检查、防误判规则与已知局限。实现位于 `src/adaptive_gamma/adaptive_gamma.c`，测试位于 `tests/adaptive_gamma/test_adaptive_gamma.c`。公共头、顶层 CMake、清单 schema、契约与其它模块目录均未改动；接口遵循 `docs/contract.md` §12、`docs/next.md` §2 与 `include/isp_eval/*.h`。本文档中的全部阈值均为**项目内部经验值，不是行业标准或真实 ISP 验收规范**。
 
 > 定位声明：本模块是**离线、输出域、文件级**时序评估器，只比较同源 NV12 A/B 输出序列与外部 PPM 目标参考的差异。它**不**读取 RAW、**不**控制 ISP/EVE、**不**验证实时自适应 Gamma 闭环收敛或设备自治收益，也不能认证 AE/Gamma 寄存器、增益或固件行为。结论仅描述本清单中的离线样本对比。
 

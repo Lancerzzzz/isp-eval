@@ -284,8 +284,8 @@ else:
 
 ---
 
-## 9. 待联调项
+## 9. 当前状态与已知限制
 
-1. **样本/QA 联调**：已合入集成基线 `edbd6a0`（含 `isp_eval_synth_detail` 的 `synthetic_chroma_nr` / `_sidefx` / `_nochange` 样本）；本轮用真实 CLI 复核三例分别为 `improved` / `improved_with_cost` / `no_significant_change`，修复了灰色墙去色噪被误判为饱和度下降 92.1% 的问题。W10 独立 QA 仍可补充新模块文件链回归与报告字段核对（新增 `primary_chroma_saturation_floor`、`guard_chroma_saturation_floor` 两行指标）。
+1. **样本/QA 联调（已完成）**：已合入集成基线（含 `isp_eval_synth_detail` 的 `synthetic_chroma_nr` / `_sidefx` / `_nochange` 样本）；真实 CLI 复核三例分别为 `improved` / `improved_with_cost` / `no_significant_change`，修复了灰色墙去色噪被误判为饱和度下降 92.1% 的问题。W10 独立 QA 与全量回归已覆盖新模块文件链、报告字段及 `primary_chroma_saturation_floor`、`guard_chroma_saturation_floor` 两行指标；当前 v0.5.0 全量 CTest 242/242 通过。
 2. **真机阈值复核**：`20.0 C code` 平坦度上限、`12%`/`0.5 C code` 彩边损失、`15%`/`1.0 C code` 饱和度损失、`4.0 C code` 饱和度证据下限、`CHROMA_SAT_CONF_K=3.0` 与邻接差中位数标定 `0.95`、`1.5×` 噪声相对彩边门限及 `0.05`/`0.25`/`10%` 目标带均为项目经验值，需按真机色度噪声/彩边场景复核并同步文档与测试；必要时评估对 UV 做亮度/饱和度归一化或改用更直接的边宽指标。既有损失阈值（`15%`/`1.0 C code`、`12%`/`0.5 C code`）未放宽，样本夹具未改动。
 3. **单帧限制**：当前仅支持 `frame_count == 1`；多帧序列返回 `UNVERIFIED`（`unsupported_frame_count`），如需多帧平均/时域色度 NR 支持另行扩展契约与实现。

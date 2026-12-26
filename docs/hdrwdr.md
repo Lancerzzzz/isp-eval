@@ -207,7 +207,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 本次实现验证结果（MinGW GCC 8.1.0，C11 无扩展，`-Wall -Wextra -Wpedantic` 零告警）：
 `contract_core`、`hdrwdr.hdr`（155 项断言）、`hdrwdr.wdr`（133 项断言）全部通过。
 
-## 6. 样本建议（供 W9 合成样本 / W10 QA / 后续真机采集）
+## 6. 样本建议（合成自检与真机采集）
 
 - **HDR 合成自检样本**：单帧 NV12（`limited`，建议 64x48 起），ROI：`dark` primary（如
   `0,0,32,32`）、`bright` primary（如 `32,0,32,32`）、可选 `halo` guard（如 `0,32,64,16`）。
@@ -225,16 +225,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
   饱和但仍有细节的高光区域，另配 `halo` guard 覆盖亮暗高对比边缘附近以观察光晕；在清单中写清
   `exposure_group`、`arm_a_config`、`arm_b_config`、`source_frames`。不要把合成自检样本当作真机
   效果证据；如需评估动态鬼影，需另行提供运动序列与专门结论，本单帧模块不据此宣称排除。
-- 本路不提交任何大样本/媒体文件。
+- 仓库不提交任何大样本/媒体文件（生成物在 `build/` 内忽略）。
 
-## 7. 已知限制与仍需联调
+## 7. 已知限制与集成状态
 
 - 仅支持单帧 NV12；多帧/烧录预热帧与 PPM 输入按契约返回 `UNVERIFIED`。
 - 仅统计 Y 亮度，不评估色度/偏色类 HDR/WDR 伪影；4x4 块均值对小于块尺度的细节不敏感，阈值需
   按真实输出分辨率/ISP 特性复核。
 - `ref.dark`/`ref.bright`/`ref.motion` 作为可选辅助未参与数值指标；本模块不据此声称传感器动态
   范围或排除动态鬼影。
-- 阈值是项目启发式，未经真实数据集标定；W10/后续真机验收若调整阈值，需同步更新本文件。
-- 仍需 W1/W2/W8 联调：CLI 打开 A/B 与可选参考源、调用 `isp_eval_eval_hdr/wdr`、报告与
-  `metrics.csv` 输出新的指标 ID/单位（`code`/`ratio`）；W9 生成符合 §6 的合成样本；W10 独立 QA
-  做跨模块与端到端验证。当前测试使用内存源，不依赖 `isp_eval_io`。
+- 阈值是项目启发式，未经真实数据集标定；后续真机验收若调整阈值，需同步更新本文件。
+- W1 CLI、W2 io 与 W8 报告已按契约联调完成：CLI 打开 A/B 与可选参考源、调用
+  `isp_eval_eval_hdr/wdr`，报告与 `metrics.csv` 输出指标 ID/单位（`code`/`ratio`）；合成样本与
+  W10 独立 QA/全量回归已覆盖跨模块与端到端链路（当前 v0.5.0 全量干净构建零告警、CTest 242/242 通过）。
+  模块单测仍使用内存源，不依赖 `isp_eval_io`。
