@@ -44,6 +44,7 @@
 - 输入为固定 `trace_schema=1` 清单 + 22 核心列逐帧 CSV + `[values]` 声明的原始逐帧观测列 + 独立参考/场景事件；CSV 中必须提供真实逐帧原始观测列，不能把分析器输出指标当输入。
 - 结论始终按 `log_format` / `controlled_ab` / `hardware_evidence` 三类分列，并与 `side_effect` 分开；事件按场景相对时间对齐，不以帧号相同或 `stable=yes` 作为对齐/执行证明。
 - 合成来源原因码：`synthetic_selfcheck` 的最终 CLI 报告由 runner **无条件**强制 `hardware_evidence=unverified`，原因固定为 `synthetic_selfcheck_hardware_evidence_unverified`（`S04 dummy` 恒为 `capability_only_unverified`），即使日志存在 readback/applied 矛盾或 `effective=no`/`readback_ok=no` 也不会升级为 `contradicted`/`not_confirmed`；非 `synthetic_selfcheck` 声明（如 `device_record` 或自定义 provenance）的矛盾/未生效可由 runner 审计得出负向结论。各模块**直调**内部原因码（如 `synthetic_selfcheck_not_hardware_evidence`、`synthetic_selfcheck:cannot_confirm_hardware`）与最终 CLI 报告不同，判读以报告 `hardware_evidence_reason` 为准；`device_record` 等声明仅为日志文本，不验证来源。
+- 原因码优先级：若 `log_format` 非 `valid`，runner 提前门控，`controlled_ab_reason` 与 `hardware_evidence_reason` 均为 `log_format_not_valid:<log_format_reason>`（优先于合成/DUMMY/模块审计原因）；`log_format=valid` 时合成来源才固定为上述 `synthetic_selfcheck_hardware_evidence_unverified`/`capability_only_unverified`。`I07` 三列结构化 flag 的首选观测列名与兼容别名以实际实现为准（见 [`docs/trace_rgbir.md`](docs/trace_rgbir.md) §1.2）。
 - 保留限制：帧级只有一组 `reference_*` 字段，A09 多参考的额外状态只在清单级检查（B4）；硬件声明仅为日志证据，不验证来源。详见 [`docs/contract.md`](docs/contract.md) §13、[`docs/trace_example.md`](docs/trace_example.md) 与 [`docs/trace_io.md`](docs/trace_io.md)。
 
 ## 支持的平台与实际依赖

@@ -530,9 +530,11 @@ tests/qa  tests/qa_optics  tests/qa_render  tests/qa_trace
 - 测试不得写到项目外；需要临时文件时写到 `${CMAKE_CURRENT_BINARY_DIR}` 或 `build/` 下，或用内存源。
 - 至少覆盖：正常路径、缺信息/不匹配/开关未确认 → `UNVERIFIED`、A 与自身对照无改善、自己模块的目标/副作用断言。W10 独立 QA 在 `tests/qa/` 做跨模块、报告、CLI、合成样本与反例验收，不修改他人实现。
 
-### 7.4 独占路径（下一批并行，互不冲突）
+### 7.4 目录归属与历史并行分工（历史记录）
 
-| 负责人 | 独占路径（可写） | 只读契约/依赖 |
+> 历史说明：下表为各阶段并行开发时的独占路径与分工记录，相应开发均已合入并完成；普通用户构建/运行无需按此分工操作，当前目录与构建方式见 §7.1–§7.3。
+
+| 历史负责方/阶段 | 独占路径（可写） | 只读契约/依赖 |
 |---|---|---|
 | W1 | `include/isp_eval/**`、`src/core/**`、`tests/contract/**`、`src/cli/**`、`tests/cli/**`、`scripts/**`、`CMakeLists.txt`、`docs/contract.md`、`docs/next.md`、`README.md`、`.gitignore`、`.gitattributes` | — |
 | W2 | `src/io/**`、`tests/io/**`、`docs/io.md` | 全部公共头（重点 `manifest.h`/`source.h`/`types.h`/`error.h`/`frame.h`）、`docs/contract.md` §1–§3、§7 |
@@ -569,7 +571,7 @@ tests/qa  tests/qa_optics  tests/qa_render  tests/qa_trace
 | v0.4 render 样本/QA | `tools/synth_render/**`、`tests/synth_render/**`、`tests/qa_render/**` | 已按 §12 目标参考与真值约束实现并合入：27 例合成样本、独立像素自检与 QA render（27 正常例 + 94 负例） |
 | v0.5 trace 模块/IO/样本/QA | `src/trace_<token>/**`、`tests/trace_<token>/**`、`src/trace_io/**`、`tests/trace_io/**`、`tools/synth_trace/**`、`tests/synth_trace/**`、`tests/qa_trace/**` | 15 族分析器、解析/分派/报告、45 例生成器与独立 QA 均已合入；边界与目录发现见 §13.6 |
 
-禁止：改公共头/顶层 CMake/docs/contract.md/README；改他人独占目录；向项目外写入；联网/下载/安装；创建远端/push。公共头已冻结，遇到确实缺接口，报告 W1 而不是各自扩展。
+历史并行约束（已随开发完成）：开发时禁止改公共头/顶层 CMake/docs/contract.md/README、改他人独占目录、向项目外写入、联网/下载/安装或创建远端/push；公共头冻结，遇到缺接口时报告协调方而不是各自扩展。当前贡献者请保持公共头与契约冻结边界，只改与改动相关的模块/测试/文档并同步更新测试；普通用户按 README 与 §7.1 构建/运行即可，无需按此表修改仓库。
 
 ---
 
@@ -590,7 +592,7 @@ isp_eval --help
 - 退出码：`0` 报告已写出（无论结论是 improved/no_significant_change/improved_with_cost/worse/unverified 或 trace 的 unverified/contradicted/not_confirmed 等）；`2` 用法错误；`3` 清单/文件/源打开/报告写入/缺少模块库错误（不写报告）；`4` 求值器返回硬错误（不写报告）。错误信息写 stderr。
 - CLI 目标已实现于 `src/cli/`；新增模块只要提供 `isp_eval_<id>`（或 trace 的 `isp_eval_trace_<token>`）可选目标即由模块表自动接入，不改变 CLI 参数与退出码。
 
-### 8.2 合成自检样本 `isp_eval_synth`（W9，`tools/synth/`）
+### 8.2 合成自检样本 `isp_eval_synth`（`tools/synth/`）
 
 ```
 isp_eval_synth --out <dir>
@@ -601,16 +603,17 @@ isp_eval_synth --out <dir>
 - 合成结果只能用于工具自检，报告必须保留 `provenance=synthetic_selfcheck` 与 `data_note`，不得表述为真机 ISP 效果。
 - v0.2 新样本另由独立工具实现在 `tools/synth_detail/`、`tests/synth_detail/`，目标 `isp_eval_synth_detail`；原 `tools/synth/`、`isp_eval_synth` 及 19 例保持不变，顶层已按可选目录发现。
 - 原 `isp_eval_synth` 的 19 例自 v0.2.0 起仅保留历史回归/兼容性意义，不再作为当前版本主要示例入口；全部样本为合成自检，不代表真实 ISP 或真机画质。
-- W9 在 `docs/synth.md` 说明每个案例的尺寸、ROI、参考、预期差异方向与已知限制；W10 用其做端到端 QA。
+- 每个案例的尺寸、ROI、参考、预期差异方向与已知限制见 `docs/synth.md`；端到端 QA 记录见 `docs/qa.md`（原并行开发分工记录，已随基线完成）。
 
 ---
 
-## 9. 并行开发验收与合并顺序
+## 9. 历史并行开发验收与合并顺序（历史记录）
 
-- 每路交付：独占目录内实现 + 自己的 `CMakeLists.txt` + CTest 测试 + `docs/<stream>.md`；在干净构建目录中 `scripts/build.ps1 -Clean` 通过且 `ctest` 全绿、零告警；不修改他人文件/公共头。
-- 建议集成顺序：W2（io/清单）→ W3–W7（模块，可并行）、W8（报告，可先按契约+TBD 测试）→ W9（合成样本）→ W1 CLI 集成 → W10 独立 QA 验收。W3–W7 可先用内存源独立开发，不必等 W2；W8 可用手工构造 manifest 结构 + W2 文件源测试。
-- 验收红线：不得写占位成功结果；A 与自身对照不得改善；缺必需信息/开关未确认/A-B 不对齐/副作用未测不得输出 improved；合成与真机必须可区分；报告必须包含同帧 OFF/ON 局部并排、差异图、CSV、可读摘要；所有构建/测试写入留在项目内。
-- 契约变更：由 W1 统一改公共头/清单/文档并升 `ISP_EVAL_CONTRACT_VERSION`，再通知各路同步。
+- 以下为 v0.1 基线并行开发时的分工、集成顺序与验收红线记录，均已执行完成；当前用户只需按 README 与 §7.1 构建/运行，贡献者继续遵守下列验收原则与目录边界。
+- 历史交付方式：每阶段在自有目录内实现 + 自己的 `CMakeLists.txt` + CTest 测试 + `docs/<stream>.md`；在干净构建目录中 `scripts/build.ps1 -Clean` 通过且 `ctest` 全绿、零告警；不修改他人文件/公共头。
+- 历史集成顺序：io/清单 → 各图像模块与报告（可并行）→ 合成样本 → CLI 集成 → 独立 QA 验收。
+- 验收红线（仍适用）：不得写占位成功结果；A 与自身对照不得改善；缺必需信息/开关未确认/A-B 不对齐/副作用未测不得输出 improved；合成与真机必须可区分；报告必须包含同帧 OFF/ON 局部并排、差异图、CSV、可读摘要；所有构建/测试写入留在项目内。
+- 契约变更：公共头/清单/文档与 `ISP_EVAL_CONTRACT_VERSION` 的兼容性变更需同步更新契约、测试与相关文档；历史并行开发阶段由协调方统一修改并通知同步。
 
 ---
 

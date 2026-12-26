@@ -191,8 +191,8 @@ color_transform,target_rgb_error,Primary color_bars RGB MAE vs RGB8 target,targe
 
 日志报告没有图像 `run` 的单一 `verdict` 字段。`summary.txt` 把三轴结论与副作用分列，另有参考与缺失字段诊断；`metrics.csv` 与图像使用相同的 11 列表头，但**没有 `crops/`**：
 
-- `log_format`：`valid` / `unverified` / `invalid`，判断清单、22 核心列 CSV、语义一致性（时间戳、事件引用、配置一致性、参考状态、重复/回退行等）是否通过；`log_format != valid` 时 `controlled_ab` 与 `hardware_evidence` 强制为 `unverified`，指标全部无效。
-- `controlled_ab`：`improved` / `no_significant_change` / `worse` / `unverified`，判断受控 A/B 效果；只有日志格式有效、事件相对时间对齐、必需独立参考齐全、关键观测列齐全、副作用已测且执行证据审计通过时才允许给出前三类结论；`I07`/`S01` 恒 `unverified`，`S04` 恒 `unverified`。
+- `log_format`：`valid` / `unverified` / `invalid`，判断清单、22 核心列 CSV、语义一致性（时间戳、事件引用、配置一致性、参考状态、重复/回退行等）是否通过；`log_format != valid` 时 runner 提前门控：`controlled_ab` 与 `hardware_evidence` 强制为 `unverified`，两者原因均为 `log_format_not_valid:<log_format_reason>`（优先于 `synthetic_selfcheck_hardware_evidence_unverified`、`capability_only_unverified` 及模块/审计原因），指标全部无效。
+- `controlled_ab`：`improved` / `no_significant_change` / `worse` / `unverified`，判断受控 A/B 效果；只有日志格式有效、事件相对时间对齐、必需独立参考齐全、关键观测列齐全、副作用已测且执行证据审计通过时才允许给出前三类结论；`I07`/`S01` 恒 `unverified`，`S04` 恒 `unverified`。`I07` 的三个必需结构化 flag 观测列按首选精确名称（`ir_capability_flag`、`ir_illumination_readback_flag`、`normal_mode_contamination_flag`）匹配，并兼容同义列名别名；首选名与兼容别名以实际实现及 [`trace_rgbir.md`](trace_rgbir.md) §1.2 为准。
 - `hardware_evidence`：`confirmed` / `not_confirmed` / `contradicted` / `unverified`，只表示日志字段/事件/参考/执行证据的**本地一致性分类**，不证明真实设备身份、传感器、寄存器/标定或数据来源；`synthetic_selfcheck` 一律强制 `unverified`；即使 `device_record` 也只是声明门槛。
 - `side_effect`：`clean` / `cost` / `unmeasured`，与 `controlled_ab` 分列；`controlled_ab != unverified` 必须以 `side_effect != unmeasured` 为前提，否则会被降级为 `unverified`（`side_effect_not_measured`）。
 
