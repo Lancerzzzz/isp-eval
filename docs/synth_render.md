@@ -38,12 +38,10 @@ isp_eval_synth_render --version
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 ```
 
-- 干净 CMake/Ninja + MinGW-w64 GCC 全量构建：配置/编译/链接**零告警**；
-- **全量 CTest 168/168 通过、0 skipped**（含 `synth_render.*` 10 项）；
-- `isp_eval_test_synth_render` 自检：**3,680 checks / 0 failures**；
-- `isp_eval_test_synth_render --verify <dir>`（独立重算全部 27 例）：**3,175 checks / 0 failures**；
+- 干净 CMake/Ninja + MinGW-w64 GCC 8.1.0 全量构建：配置/编译/链接**零告警**；
+- 当时 v0.4 合入前基线（历史记录）：**CTest 134/134 通过、0 skipped**（旧 124 项全部保留通过 + 新增 `synth_render.*` 10 项）；`isp_eval_test_synth_render` 自检 **3,680 checks / 0 failures**；`isp_eval_test_synth_render --verify <dir>` **3,175 checks / 0 failures**。当前 v0.5.0 全量干净构建零告警、CTest **242/242 通过、0 skipped**，`synth_render.*` 10 项与 `qa_render.*` 9 项均实际执行。
 - 生成器 CLI 往返：`isp_eval_synth_render --out <dir>` 生成 27 例/111 文件/2,082,508 字节，`--verify` 通过，两次独立生成逐文件逐字节一致；
-- 实际 `isp_eval` CLI 已通过 `tests/qa_render` 对 27 例完整运行并核对 `improved/clean`、`improved_with_cost/cost`、`no_significant_change/clean`、报告/CSV 与局部图；27 个正常例与 94 个负例全部通过。
+- **实际 `isp_eval` CLI 联调（历史与当前）**：v0.4 合入前曾验证 27/27 清单解析通过、因缺模块库如实退出 3、不写报告（历史记录，不是当前状态）。**当前 v0.5.0 全量构建**已逐一用真实 `isp_eval run` 执行全部 27 个 `manifest.ini`：27/27 退出 0，`verdict`/`side_effect` 全部符合样本预期（`improved/clean`、`improved_with_cost/cost`、`no_significant_change/clean`），无缺库或清单错误；详见 §6。
 
 ### 2.3 输出安全与可重现性
 
@@ -183,10 +181,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 
 ## 6. 联调事项与已知限制
 
-- **集成现状**：顶层已自动发现 `tools/synth_render`、`tests/synth_render`、`tests/qa_render`；9 个 v0.4 模块与共享目标参考独立性校验均已合入；全量 CTest 168/168 通过、0 skipped。实际 `isp_eval` CLI 对 27 例的 `verdict`/`side_effect_status` 与样本预期一致（`improved/clean`、`improved_with_cost/cost`、`no_significant_change/clean`），报告/CSV/局部图核对通过。
-- **参考与样本对齐约定**：
-  1. 各例实际 CLI 判定与预期一致；本生成器**不包含任何求值器阈值**，预期按契约 `finalize` 判定规则给出。
-  2. `hsv`/`saturation` 求值器按契约 CCM 网格约定对 `ref.color_chart` 整图与 primary ROI 各自按 4×4/inset=3 采样时，cell 均值逐格匹配（样例正例 B 网格误差 0.000）；`neutral_guard` 是独立底部 16 行灰色保护带（与参考第 3 行同坐标灰色），负例仅在 guard 有 `(150,106)` 色偏；模块与样本按上述网格与 guard 约定对齐。
+- **当前集成现状（v0.5.0）**：9 个 v0.4 模块 `src/<id>`、`tools/synth_render`、`tests/synth_render` 与 `tests/qa_render` 均已合入；干净构建零告警、全量 CTest 242/242 通过（含 `synth_render.*` 10 项与 `qa_render.*` 9 项）。真实 `isp_eval run` 对 27 个清单逐一执行，27/27 退出 0 且 `verdict`/`side_effect` 与 `# expected_verdict` 及样本预期一致；历史基线中“缺模块库退出 3”的联调记录已关闭。
+- **历史联调核对项（v0.4 合入前待核对，当前已由 27/27 实跑覆盖）**：
+  1. 实际 `verdict`/`side_effect_status` 是否符合样本预期（improved/clean、improved_with_cost/cost、no_significant_change/clean），以及各模块 `finalize` 原因；本生成器**不包含任何求值器阈值**，预期仅为契约判定规则下的设计意图；当时未在本地测得模块判定，当前 27/27 已实测与预期一致。
+  2. `hsv`/`saturation` 求值器按契约 CCM 网格约定对 `ref.color_chart` 整图与 primary ROI 各自按 4×4/inset=3 采样时，cell 均值应逐格匹配（样例正例 B 网格误差 0.000）；`neutral_guard` 是独立底部 16 行灰色保护带（与参考第 3 行同坐标灰色），负例仅在 guard 有 `(150,106)` 色偏。若模块实现采用不同的网格/维度校验或把 guard 与目标逐像素比较，需与样本负责人确认对齐。
   3. `adaptive_gamma` 依赖 pair reader 正确跳过 2 帧预热并按像素/帧亮度状态匹配 `ref.dark`/`ref.bright`（两参考 primary 亮度均值 68.50/170.00、全帧差异 67.67、无亮度范围重叠；暗半帧 2-5 / 亮半帧 6-9 在 A/B 中均可由像素区分）；正例 guard 全帧静态，副作用例仅计分帧 guard `Y=64/192` 交替（幅度 128）。
   4. `temperature_compensation` 的固定参考始终为同一 `ref.full_color`；A primary 的彩色漂移从冷（+3/-2，误差 3.58）逐步增至热（+24/-16，误差 27.67），副作用例 B guard 漂移从冷 0 增至热 +28/-21（色度漂移 49.00、RGB 误差 34.08）且 Y 平面不变；冷帧 t=0 时副作用 guard 与目标一致（退化从后续帧开始），当前按“从冷到热逐渐偏离”保留 t=0 零漂移起点。
   5. `color_to_gray` 目标整幅为中性灰；`contrast_brightness`/`gamma`/`color_transform`/`dehaze` 的 A 在 primary 外（含 guard 与背景）与目标一致，正例 B 全帧匹配目标（独立 pixel 检查最大差 ≤1 且均值 0）；副作用例 B 相对正例仅 guard 像素不同，跨变体测试已验证。

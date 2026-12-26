@@ -112,9 +112,9 @@ A 与自身对照（A/B 数据完全相同）所有 delta 为 0，必为 `no_sig
 
 ### 6.3 `hardware_evidence`（仅执行证据；不使用 `stable`）
 
-判定只依据实际执行证据，按以下顺序：
+**模块直调 `isp_eval_trace_eval_awb_stats`** 只依据实际执行证据，按以下顺序：
 
-1. `log_format != valid` → `unverified`。
+1. `log_format != valid` → `unverified`（模块直调原因 `log_format_invalid`）。
 2. 触发事件缺失/非共享/时间未对齐 → `unverified`（与 §3 相同原因）。
 3. 执行证据计算（清单 A/B 与全部逐帧行）：
    - **矛盾 → `contradicted`**：任一来源在 `readback_ok = yes` 时 `config_readback` 与 `config_requested` 不相容；或 `readback_ok = yes` 时 `config_applied` 与 `config_readback` 不相容；或 `effective = yes` 时 `readback_ok = no`；或 `effective = yes` 时 `config_applied` 与 `config_requested/config_readback` 不相容；或同一臂逐帧 `effective`/`readback_ok` 与清单已知值冲突。原因 `execution_evidence_contradicted:<detail>`。
@@ -123,10 +123,17 @@ A 与自身对照（A/B 数据完全相同）所有 delta 为 0，必为 `no_sig
    - **执行证据完整一致**：两臂清单与全部帧的配置非空且彼此相容，`effective = yes`、`readback_ok = yes`，无缺失/未知/矛盾。
 4. 执行证据完整一致时：
    - `provenance = device_record` → `hardware_evidence = confirmed`，原因 `execution_evidence_confirmed:event=<id>:arms=A,B`；
-   - `provenance = synthetic_selfcheck` → 必须 `unverified`，原因 `synthetic_selfcheck:cannot_confirm_hardware`；
-   - 其他显式 `provenance`（非 `device_record`）→ 必须 `unverified`，原因 `provenance_not_device_record:<prov>:cannot_confirm_hardware`。
-   - 注意：非 `device_record` 的合成/占位记录在出现明确矛盾或明确 `effective=no`/`readback_ok=no` 时仍可得出负向的 `contradicted`/`not_confirmed`，但**永远不得** `confirmed`，不表述为真机硬件验收或闭环收益。
+   - `provenance = synthetic_selfcheck` → 必须 `unverified`，模块直调原因 `synthetic_selfcheck:cannot_confirm_hardware`；
+   - 其他显式 `provenance`（非 `device_record`）→ 必须 `unverified`，模块直调原因 `provenance_not_device_record:<prov>:cannot_confirm_hardware`。
+   - 注意（模块直调）：执行证据检查先于 provenance 检查，因此 `synthetic_selfcheck`/其他非 `device_record` 在出现明确矛盾或明确 `effective=no`/`readback_ok=no` 时，模块直调仍可返回负向的 `contradicted`/`not_confirmed`，但**永远不得** `confirmed`，不表述为真机硬件验收或闭环收益。
 5. 只写 `readback_ok=yes` 或 `stable=yes` 不足以 `confirmed`：必须同时有真实事件时刻对齐、`effective=yes`、`readback_ok=yes`、配置读回/生效相容且无缺失字段。
+
+**CLI 最终报告（`isp_eval trace`，由 `trace_io` runner 写出）**：
+
+- `log_format != valid`：不调用业务求值器，`controlled_ab=unverified` 与 `hardware_evidence=unverified`，原因均为 `log_format_not_valid:<log_format_reason>`，指标无效、副作用 `unmeasured`。
+- `log_format = valid` 且 `provenance = synthetic_selfcheck`：runner 无条件强制 `hardware_evidence=unverified`，原因 `synthetic_selfcheck_hardware_evidence_unverified`；即使模块直调返回 `contradicted`/`not_confirmed` 或 `synthetic_selfcheck:cannot_confirm_hardware` 也不保留，CLI 不会将合成项升级为负向结论。`controlled_ab` 仍按门控独立判断。
+- `log_format = valid` 且 `provenance = device_record`：按模块/runner 审计给 `confirmed`/`not_confirmed`/`contradicted`/`unverified`；`confirmed` 仅表示声明与日志内执行字段一致，不确认真实硬件、传感器、寄存器/标定、来源或画质。
+- `log_format = valid` 且其他显式非设备来源（如 `vendor_custom`）：执行证据一致时保持 `unverified`（模块原因 `provenance_not_device_record:<prov>:cannot_confirm_hardware`）；执行字段矛盾或明确未生效时可由 runner 审计升级为 `contradicted`/`not_confirmed`；永不 `confirmed`。
 
 ---
 

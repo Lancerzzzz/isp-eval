@@ -88,9 +88,10 @@ worse:    loss >= min_abs 且 (a > 0 时 loss/a >= 0.10；a == 0 时按绝对差
 | `not_effective` | `effective=no`、`readback_ok=no`，或非空 `applied != requested` | `not_confirmed` | `unverified`（`execution_evidence_not_effective:...`） |
 | `contradicted` | `readback != applied`、`effective=yes && readback_ok=no`、帧配置/状态与清单冲突 | `contradicted` | `unverified`（`execution_evidence_contradicted:...`） |
 
-- **合成/占位来源红线**：`provenance != "device_record"`（包括 `synthetic_selfcheck` 与其他显式占位声明）时，`hardware_evidence` 恒为 `unverified`（原因 `provenance_not_device_record:<provenance>`），即使执行字段齐全也不得判硬件有效；`controlled_ab` 仍只按日志内部证据评估，不代表真机收益。
+- **合成/占位来源红线（模块直调）**：模块直调 `isp_eval_trace_eval_ae_stats` 时，`provenance != "device_record"`（包括 `synthetic_selfcheck` 与其他显式占位声明）时 `hardware_evidence` 恒为 `unverified`（模块原因 `provenance_not_device_record:<provenance>`），即使执行字段齐全也不得判硬件有效；`controlled_ab` 仍只按日志内部证据评估，不代表真机收益。
 - 事件未对齐/缺必需事件时 `hardware_evidence` 同样 `unverified`。
 - `hardware_evidence` 不因 `controlled_ab = improved` 自动变为 `confirmed`；缺参考/缺观察量可阻断 `controlled_ab` 而不妨碍 `device_record` 下执行证据成立，反之执行证据不足也会阻断 `controlled_ab` 改善判定。
+- **直接 API 与 CLI 最终输出**：CLI 最终报告（`isp_eval trace`，由 `trace_io` runner 写出）在 `log_format=valid` 且 `provenance=synthetic_selfcheck` 时无条件强制 `hardware_evidence=unverified`（原因 `synthetic_selfcheck_hardware_evidence_unverified`，覆盖模块直调原因 `provenance_not_device_record:synthetic_selfcheck`）；`log_format!=valid` 时统一为 `unverified`（原因 `log_format_not_valid:<log_format_reason>`）；`device_record` 按上表与 runner 审计给 `confirmed`/`not_confirmed`/`contradicted`/`unverified`；其他非设备来源在审计一致时保持 `unverified`（模块原因 `provenance_not_device_record:<provenance>`），若审计发现矛盾/未生效可由 runner 升级为 `contradicted`/`not_confirmed`，永不 `confirmed`。即使 `device_record` 得到 `confirmed`，也只表示声明与日志内执行字段一致，不确认真实硬件、传感器、寄存器/标定、采集来源或画质；报告 `data_note` 保留该限制。
 
 ---
 

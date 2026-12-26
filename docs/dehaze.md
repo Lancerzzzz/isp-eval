@@ -2,7 +2,7 @@
 
 本文档冻结 `src/dehaze` 中 `isp_eval_eval_dehaze` 的输入约定、指标定义、方向、经验阈值、判定规则、测试夹具与联调边界。
 实现位于 `src/dehaze/dehaze.c`，测试位于 `tests/dehaze/test_dehaze.c`，构建目标为 `isp_eval_dehaze`。
-本模块遵循 `docs/contract.md`（contract = 1 / manifest schema = 1）与 `docs/next.md` §7 的 I25 `dehaze` 约定，
+本模块遵循 `docs/contract.md`（contract = 1 / manifest schema = 1）§12 的目标参考与防误判约定，以及 `docs/next.md` §2 的 I25 `dehaze` 覆盖说明，
 只写入自己的独占路径 `src/dehaze/**`、`tests/dehaze/**`、`docs/dehaze.md`。
 
 **边界声明（重要）**：本模块是**输出帧效果评估器，不是 ISP，也不是物理去雾/透射率反演工具**。它只读取同源单帧
@@ -12,9 +12,11 @@ RAW 内部去雾算法、寄存器、模型或标定；所有“去雾效果”�
 `provenance` 由清单/报告区分 `real_device` 与 `synthetic_selfcheck`，本模块不修改；合成样本只用于工具链路与
 判定规则自检，不代表真实设备画质或实机改善。
 
-当前集成状态：公共层已登记 `include/isp_eval/analysis.h` 的 `isp_eval_eval_dehaze` 原型、`types.h` 的
-`ISP_EVAL_MODULE_DEHAZE = 24` 与 `dehaze` token 映射、顶层 `ISP_EVAL_MODULE_STREAMS` 与 CLI 模块表；
-`src/dehaze/CMakeLists.txt` 与 `isp_eval_dehaze` 目标已合入，顶层与 CLI 自动发现并启用，既有模块行为保持不变。
+当前集成状态：公共层（`include/isp_eval/analysis.h` 的 `isp_eval_eval_dehaze` 原型、`types.h` 的
+`ISP_EVAL_MODULE_DEHAZE = 24` 与 `dehaze` token 映射、顶层 `ISP_EVAL_MODULE_STREAMS`、CLI 模块表）与
+v0.4 九模块实现、27 例目标参考生成器、独立 QA 均已合入；当前全量干净构建零告警、CTest 242/242 通过、0 skipped。
+本模块实现在 `src/dehaze/**`，由顶层与 CLI 自动发现并启用，无需修改公共头、顶层 CMake、`src/core`、`src/cli`
+或任何既有模块；局部裁剪构建若缺少可选模块库，CLI 仍按契约明确报不可用并退出 3、不写报告。
 
 ---
 
@@ -309,10 +311,11 @@ role = guard
 
 ## 7. 联调建议与集成边界
 
-- **公共层与集成**：`include/isp_eval/analysis.h` 已声明 `isp_eval_eval_dehaze`，`types.h` 已注册
-  `ISP_EVAL_MODULE_DEHAZE`/`dehaze` token，`src/core/types.c` 已建表，顶层 `CMakeLists.txt` 已把
+- **公共层无需改动**：`include/isp_eval/analysis.h` 已声明 `isp_eval_eval_dehaze`、在
+  `types.h` 注册 `ISP_EVAL_MODULE_DEHAZE`/`dehaze` token、在 `src/core/types.c` 建表、顶层 `CMakeLists.txt` 已把
   `dehaze` 列入 `ISP_EVAL_MODULE_STREAMS` 并自动发现 `src/dehaze`、`tests/dehaze`，`src/cli` 模块表已接入
-  `isp_eval_eval_dehaze`/`isp_eval_dehaze`；全量构建自动启用 CLI 的 `module = dehaze` 调度。
+  `isp_eval_eval_dehaze`/`isp_eval_dehaze`。v0.4 九模块均已合入并可经 CLI 调度；局部裁剪构建若缺少某可选
+  模块库，CLI 仍按契约诚实报不可用（退出 3、不写报告），不影响其他可用模块。
 - **CLI 清单要点**：`arm_a`/`arm_b` 为相同宽高/帧数/range/matrix 的单帧 NV12，`ref.full_color` 为 `valid = yes`
   的同宽高 PPM 单帧；`[roi.haze_region] role = primary`、`[roi.detail_guard] role = guard`；`frame_count = 1` 且
   `warmup_frames = 0`；`switch_confirmed = yes` 必须如实表示已确认两臂开关生效。
@@ -338,7 +341,12 @@ role = guard
 - **限制**：
   1. 仅支持单帧 NV12 + 同宽高 PPM 目标参考；多帧、PPM 臂、缺/无效/退化目标、缺/过小/无证据 ROI 均 `UNVERIFIED`。
   2. 目标参考决定评估语义：若参考本身不是无雾目标或与场景不匹配，所有目标误差只表示“与声明目标的距离”，
-     不代表真实去雾收益；本模块不做语义场景匹配，仅拒绝退化参考与与 A 逐像素相同的参考。
+     不代表真实去雾收益。本模块不做语义场景匹配；除共享的整帧自证检查（参考与 A 计分帧整帧逐像素相同）外，
+     还在 `haze_region` 内按 RGB MAE、luma MAE、contrast error、chroma error 四项平均误差均 `<= 0.25 code8`
+     判定“无雾场景/参考复制自 A”（`scene_not_triggered:arm_a_matches_target_reference`），因此 `haze_region`
+     局部与 A 相同、仅差 1 像素/通道或近似相同的参考也会被判 `UNVERIFIED`（全部指标无效、`side_effect=unmeasured`）；
+     整帧与 A 逐像素相同时本模块也优先返回该原因，而不是公共原因 `reference_equals_input:*`。该局部阈值与公共
+     “整帧逐像素相同”规则的差异见 `docs/contract.md` §12.2.1。
   3. 4:2:0 NV12 色度最近邻换算与目标 PPM 4:4:4 的差异会计入色度误差；测试场景使用 2px 对齐色块以隔离该影响，
      真实素材需知悉色度抽样导致的基线误差。
   4. `detail_guard` 的 halo/noise 掩码由参考梯度阈值（12 / 2 code8/px）确定；guard 若既无边缘也无平坦像素则无法

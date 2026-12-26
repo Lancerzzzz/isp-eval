@@ -58,7 +58,7 @@
 
 与 `controlled_ab` 独立，不因 `controlled_ab=improved` 自动确认：
 
-1. `log_format != valid` → `unverified`（`log_format_invalid:...`）。
+1. `log_format != valid` → `unverified`（模块直调原因 `log_format_invalid:...`）。
 2. 必须存在唯一近/远靶相位事件且时间不同；缺失/歧义/同刻 → `unverified`（`missing_near_far_event:...` / `ambiguous_near_far_events:...` / `ambiguous_near_far_event` / `invalid_timing:...`）。
 3. 两臂近/远两个相位窗都必须有帧，最早相位帧延迟不超过 `sync_tolerance_ms`；缺失 → `unverified`（`missing_execution_frames:arm=...:phase=...` / `unaligned_phase_start:...`）。
 4. 相位窗内全部帧必须提供有效 `af_motor_position_steps`（马达读回实际位置日志）；缺列/缺值 → `unverified`（`missing_motor_readback:...`）。
@@ -66,7 +66,9 @@
 6. 矛盾优先判 `contradicted`：`effective=yes && readback_ok=no`；或 `config_readback != config_applied` 且 `effective=yes` 或 `readback_ok=yes`。
 7. 明确未执行（无矛盾时）判 `not_confirmed`：`effective=no` 或 `readback_ok=no`。
 8. 缺执行字段/缺马达读回判 `unverified`：`effective=unknown` 或 `readback_ok=unknown` 或配置为空或马达位置缺失。
-9. 仅当两臂全部相位帧 `effective=yes`、`readback_ok=yes`、`config_readback == config_applied` 且非空、马达位置读回齐全，且清单 `provenance = device_record` → `confirmed`；`synthetic_selfcheck` 或其他非 `device_record` → `unverified`（`provenance_not_device_record:...`）。只写 `readback_ok=yes` 或 `stable=yes` 不足以 `confirmed`。
+9. 仅当两臂全部相位帧 `effective=yes`、`readback_ok=yes`、`config_readback == config_applied` 且非空、马达位置读回齐全，且清单 `provenance = device_record` → `confirmed`；`synthetic_selfcheck` 或其他非 `device_record` → `unverified`（模块直调原因 `provenance_not_device_record:<prov>:synthetic_or_non_device_cannot_confirm_hardware`；矛盾/未生效优先于该分支）。只写 `readback_ok=yes` 或 `stable=yes` 不足以 `confirmed`。
+
+**直接 API 与 CLI 最终输出**：以上为模块直调 `isp_eval_trace_eval_af_search` 的顺序；执行证据状态先于 provenance 检查，因此模块直调遇到 `synthetic_selfcheck`/其他非 `device_record` 且执行字段矛盾或未生效时，可能先返回 `contradicted`/`not_confirmed`。CLI 最终报告（`isp_eval trace`）在 `log_format=valid` 且 `provenance=synthetic_selfcheck` 时由 runner 无条件覆盖为 `hardware_evidence=unverified`，原因 `synthetic_selfcheck_hardware_evidence_unverified`（即使模块直调为 `contradicted`/`not_confirmed`）；`log_format!=valid` 时为 `unverified`、原因 `log_format_not_valid:<log_format_reason>`；`device_record` 按上述执行证据/审计给 `confirmed`/`not_confirmed`/`contradicted`/`unverified`；其他非设备来源可由 runner 审计升级为 `contradicted`/`not_confirmed`，一致证据下保持模块 `unverified`/`provenance_not_device_record:...`，永不 `confirmed`。即使 `device_record` 得到 `confirmed`，也只表示声明与日志内执行字段一致，不确认真实硬件、采集来源或画质。
 
 ---
 
@@ -82,6 +84,8 @@
 | 缺观测列/相位缺马达值/`missing_fields`/帧参考缺失 | `valid` | `unverified`（`missing_value_column:...` / `missing_value:...` / `missing_fields:...` / `frame_reference_*`） | 按 §5 独立评估 | 全部无效 / `unmeasured` |
 | 仅非相位帧缺马达值（副作用证据不全） | `valid` | `unverified`（`side_effect_unmeasured:...`） | 按 §5 独立评估 | 目标指标有效、副作用无效 / `unmeasured` |
 | 参考声明自相矛盾或事件/帧/列定义违规 | `invalid` | `unverified` | `unverified` | 全部无效 / `unmeasured` |
+
+注：本表为模块直调结果与原因码；经 `isp_eval trace` CLI 运行时，`log_format!=valid` 统一输出 `log_format_not_valid:<log_format_reason>`，`synthetic_selfcheck` 的 `hardware_evidence` 一律 `unverified`（原因 `synthetic_selfcheck_hardware_evidence_unverified`），`device_record`/其他非合成来源按 §5 执行证据与 runner 审计处理。
 
 ---
 

@@ -209,7 +209,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1
 本机按 README/`scripts/build.ps1` 使用 VS 2022 bundled CMake/Ninja + CodeBlocks MinGW-w64 GCC 8.1.0（`-std=c11`、`-Wall -Wextra -Wpedantic`、`-static`）：
 
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean`：全量构建（含 core/io/3dnr/hdrwdr/alsc/ccm/demosaic/report/cli/synth）配置/编译零告警，`isp_eval.exe`、`isp_eval_synth.exe`、`isp_eval_test_synth.exe` 与全部测试目标构建成功；CMake 输出 `isp_eval CLI: all dependency targets available (full build)`。
-- `ctest --test-dir build/dev --output-on-failure`：30/30 通过（contract、cli、io、3dnr、hdrwdr、alsc、ccm、demosaic、report 7 项、synth 6 项）；`synth.selfcheck` 输出 `synth selfcheck: 1976 checks, 0 failures`。
+- 当时 v0.1 基线（历史记录）：`ctest --test-dir build/dev --output-on-failure` 30/30 通过（contract、cli、io、3dnr、hdrwdr、alsc、ccm、demosaic、report 7 项、synth 6 项）；`synth.selfcheck` 输出 `synth selfcheck: 1976 checks, 0 failures`。当前 v0.5.0 全量干净构建零告警、CTest **242/242 通过、0 skipped**。
 - 生成结果示例命令：`build\dev\tools\synth\isp_eval_synth.exe --out samples\generated`（`samples/generated/` 被 `.gitignore` 忽略，不入库）。
 
 ### 6.1 本次联调修复记录（基线 1c0df98；只改 W9 独占文件）
@@ -228,11 +228,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1
 - Demosaic `synthetic_demosaic`：删除旧 B 臂的 ±1 细纹，B 直接基于同一 `full_color` 参考且全帧逐像素/逐字节相同；A 仍仅在 `edges` ROI 加假色、其余像素（含 fine_lines）等于参考。独立断言：A 与参考差异只在 edges ROI（ROI 外 0 像素差）、B 全帧 0 像素差、fine_lines 能量 `86.67 == 86.67 == 86.67`。实际 CLI：`improved`（`verdict_reason=target_improved`），`neutral_false_color 21.6102→0`、`neutral_edge_error 23.05→0`，`guard_sharpness 90→90`、`guard_zipper 0→0`、`guard_edge_error 0→0`、`side_effect=clean`。
 - Demosaic `synthetic_demosaic_blur`（保留真实边缘退化反例）：B 除了 `fine_lines` 水平五点模糊外逐像素等于参考（边缘/其他区域 0 差），无额外噪声；独立断言仅 `fine_lines` ROI 偏离参考、清晰度能量≈10.08（0.116× A）→ 实际 CLI 仍为 `improved_with_cost`，`guard_sharpness 90→10`、`guard_zipper 0→40.5063`、`guard_edge_error 0→80`，副作用 note 含 `guard_sharpness_drop guard_zipper_increase guard_edge_error_increase`。
 - 未改 3DNR：修复前后 `synthetic_3dnr*` 全部文件逐字节一致（目录内容 SHA-256 相同）；未改其它模块样本、公共头、顶层 CMake、契约与别路测试。修复前后样本树对比：修复前 60 文件/684,404 字节 → 修复后 63 文件/704,255 字节；仅新增 `synthetic_alsc_overcorr_saturated/`（3 文件），改变 `synthetic_alsc_overcorr/{manifest.ini,media/on.nv12}`、`synthetic_demosaic/{manifest.ini,media/on.ppm}`、`synthetic_demosaic_blur/{manifest.ini,media/on.ppm}`，其余文件（含全部 3DNR、HDR、WDR、CCM、ALSC 正例/无变化、Demosaic nochange/参考）逐字节不变。
-- 修复后全链实际 CLI 回放 19/19 用例退出码 0，**18/19 verdict 与清单 `# expected_verdict` 一致**；唯一未一致者为 `synthetic_3dnr_ghost`（预期 `improved_with_cost`，实际 `improved`、`side_effect=clean`），按任务要求**未改 3DNR 数据**，留待 W3 复核原反例/代理指标阈值。
+- **历史记录（修复当时）**：修复后全链实际 CLI 回放 19/19 用例退出码 0，18/19 verdict 与清单 `# expected_verdict` 一致；唯一未一致者为 `synthetic_3dnr_ghost`（当时预期 `improved_with_cost`，实际 `improved`、`side_effect=clean`），未改 3DNR 数据，当时留待模块复核。**当前 v0.5.0 复验（已关闭该待办）**：19/19 用例退出 0 且 verdict 全部与预期一致，`synthetic_3dnr_ghost` 实测为 `verdict=improved_with_cost`、`side_effect=cost`；全量 CTest 242/242 通过。
 
-## 7. 已知限制与后续联调项
+## 7. 已知限制与当前验证状态
 
-- 当前分支已合入本地 `main` 的 `1c0df98`（含 W1 CLI、W2 io、W3–W8 与完整构建），`tests/synth` 仍保持纯 C11、只编译生成器源码（不链接 `isp_eval_io`/模块库）以独立验证样本；**已实测**：W2 清单/文件源经 W1 CLI 成功加载全部 19 份清单与媒体，W5/W7/W8 实际回放结果见 §6.1。**剩余待办**：W10 独立 QA 合入后做最终端到端复验（含 `synthetic_selfcheck` 的 `data_note` 与报告冻结行），以及 W3 复核 `synthetic_3dnr_ghost`（本分支未改 3DNR 数据）。
+- **当前集成现状（v0.5.0）**：W1 CLI、W2 io、W3–W8 图像模块、W9 生成器与 W10 独立 QA 均已合入；当前全量干净构建零告警、CTest 242/242 通过、0 skipped。`tests/synth` 仍保持纯 C11、只编译生成器源码（不链接 `isp_eval_io`/模块库）以独立验证样本。**当前实测**：真实 CLI 回放 19/19 用例退出 0 且 verdict 与清单预期一致（含 `synthetic_3dnr_ghost` 为 `improved_with_cost`/`cost`）；`synthetic_selfcheck` 的 `data_note` 与报告冻结行已由全量测试覆盖，历史待办（W10 QA 合入、W3 复核 ghost）已关闭。
 - 若后续模块阈值/指标实现使某个反例结论与上表不同，先确认模块是否读取了对应 guard/ROI（`moving`、`halo`、`fine_lines`、ALSC 四角/中心、CCM 中性行/裁切、HDR/WDR dark 噪声与 halo），再决定调整模块阈值或样本强度，不得以分析器结果反向改写样本真值定义，也不得通过改预期结论或删除负例来凑通过率。
 - 这些用例仅为工具自检，不验证真实 ISP、真实 RAW/传感器、真实图像质量或绝对色准；输出报告必须保留 `provenance = synthetic_selfcheck` 与冻结 `data_note`，不得表述为真机效果。
 - 合成场景为解析简化模型：无真实镜头/传感器噪声、无 CFA 插值管线、无多曝光 RAW 融合、无运动模糊/光学 PSF；后续如需更接近真实的场景应作为单独数据集引入，不能冒充本自检真值。

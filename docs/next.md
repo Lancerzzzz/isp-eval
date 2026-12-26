@@ -16,11 +16,11 @@
 |---|---|---|
 | v0.1.0 | I05 `alsc`、I06 `demosaic`、I08 `ccm`、I18 `3dnr`、I23 `wdr`、I24 `hdr` | 既有 6 个输出域模块：均匀性/偏色、Demosaic、CCM 色卡、3DNR 时序、WDR/HDR 亮暗区与 guard；仅输出文件级现象，真机/RAW 内部未验证 |
 | v0.2.0 | I02 `dpc`、I19 `despike`、I20 `luma_nr`、I21 `chroma_nr`、I22 `sharpness` | 5 个细节模块：坏点/坏点簇、脉冲、亮度/色度降噪、锐化；每例含 primary/guard 保留区与副作用，合成自检 |
-| v0.3.0 | I01 `obc`、I03 `crosstalk`、I04 `lsc`、I10 `false_color`、I11 `pfc` | 5 个光学/前级输出域模块：黑位、串扰、均匀性、假彩、紫边与 guard；不能认证 RAW 内部 OBC/LSC/串扰/去伪彩/PFC 或标定 |
+| v0.3.0 | I01 `obc`、I03 `crosstalk`、I04 `lsc`、I10 `false_color`、I11 `pfc` | 5 个光学/前级输出域模块：黑位、串扰、均匀性、假彩、紫边；其中 **LSC 沿用 ALSC 的 5 个具名 `primary`**（`center`、`corner_tl`、`corner_tr`、`corner_bl`、`corner_br`），保护区复用这 5 个区域，额外 `guard` 非必需且不参与计分；不能认证 RAW 内部 OBC/LSC/串扰/去伪彩/PFC 或标定 |
 | v0.4.0 | I09 `color_to_gray`、I12 `hsv`、I13 `saturation`、I14 `contrast_brightness`、I15 `gamma`、I16 `adaptive_gamma`、I17 `color_transform`、I25 `dehaze`、I26 `temperature_compensation` | 9 个目标参考离线模块：色卡/全帧/双目标 PPM 参考、单帧/时序、guard 副作用；仅输出域，目标参考匹配不能反推来源，真实同源素材与真机未验证 |
 
 - 输入为同源、同场景、同帧范围的 OFF/ON 外部输出文件（NV12/PPM）；v0.4 九模块另需独立 PPM 目标参考。`provenance` 为 `real_device` 或 `synthetic_selfcheck`；仓库内置全部为 `synthetic_selfcheck`。
-- 目标参考规则与保守自证排除见 `docs/contract.md` §12.2/§12.2.1：只保守排除按声明转换后与 arm A 计分帧逐像素完全相同的参考，不能凭像素断定参考来源；高度相似但不同/局部相同/合法独立尺寸色卡不误杀。
+- 目标参考规则与保守自证排除见 `docs/contract.md` §12.2/§12.2.1：公共规则只保守排除按声明转换后与 arm A 计分帧**整帧逐像素完全相同**的参考（色卡为全网格均值相同），不能凭像素断定参考来源；对公共规则本身，高度相似但不同/局部相同/合法独立尺寸色卡不误杀。**`dehaze` 是明确例外**：整帧与 A 相同，或 `haze_region` 内 A 相对目标的 RGB MAE、luma MAE、contrast error、chroma error 四项均 `<= 0.25 code8`（例如局部与 A 相同、局部仅差 1 像素/通道或近似相同）时，判 `unverified`，原因 `scene_not_triggered:arm_a_matches_target_reference`（全部指标无效、`side_effect=unmeasured`），不是 `reference_equals_input:*`；详见 `docs/contract.md` §12.2.1 与 `docs/dehaze.md`。
 
 ## 3. 15 个日志族能力（`trace`，本地日志证据）
 
@@ -44,11 +44,12 @@
 
 - 输入为固定 `trace_schema=1` 清单 + 22 核心列逐帧 CSV 加 `[values]` 扩展**原始逐帧观测列**，按场景事件相对时间对齐；详细列/单位/参考/事件/最小序列/缺证据原因见 `docs/contract.md` §13.5.2。**不要拿模块输出指标冒充 CSV 观测列**（A01–A04、A06 输出派生、A07–A09 必须给原始查询/马达/窗口列；A05/S01–S05/I07 的同名指标即逐帧原始观测）。
 - 三类结论 `log_format` / `controlled_ab` / `hardware_evidence` 与 `side_effect` 分列；`hardware_evidence` 是日志声明证据，**不验证硬件来源/身份**。
+- `synthetic_selfcheck` 的最终 CLI 报告由 runner 无条件强制 `hardware_evidence=unverified`，原因固定为 `synthetic_selfcheck_hardware_evidence_unverified`；`S04 dummy` 恒为 `capability_only_unverified`。即使日志存在 readback/applied 矛盾或 `effective=no`/`readback_ok=no`，合成来源也不会升级为 `contradicted`/`not_confirmed`；非 `synthetic_selfcheck` 声明（如 `device_record` 或自定义 provenance）的矛盾/未生效可由 runner 审计得出负向结论。各模块**直调**内部原因码（如 `synthetic_selfcheck_not_hardware_evidence`、`synthetic_selfcheck:cannot_confirm_hardware`）与最终 CLI 报告不同，判读以报告 `hardware_evidence_reason` 为准。
 
 ## 4. 实际可用示例命令
 
 ```powershell
-# 源码构建与完整测试（需 CMake/CTest/MinGW；全部产物在 build/）
+# 源码构建与完整测试（需 CMake ≥3.16 + CTest、C11 编译器与 Ninja 或 MinGW Makefiles；全部产物在 build/）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 
 # 版本（应为 isp-eval 0.5.0+git.<commit> (contract 1)）
@@ -66,11 +67,12 @@ Get-Content build\trace_example_out\metrics.csv
 .\build\dev\tools\synth_render\isp_eval_synth_render.exe --out build\generated_render27
 .\build\dev\tools\synth_trace\isp_eval_synth_trace.exe --out build\generated_trace45
 
-# 图像 run 示例（目标参考 v0.4 模块）
-.\build\dev\src\cli\isp_eval.exe run --manifest build\generated_render27\synthetic_color_transform\manifest.ini --out build\reports\synthetic_color_transform
-Get-Content build\reports\synthetic_color_transform\summary.txt
+# 图像 run 示例（目标参考 v0.4 模块；--out 只创建一层输出目录，父目录 build 已存在）
+.\build\dev\src\cli\isp_eval.exe run --manifest build\generated_render27\synthetic_color_transform\manifest.ini --out build\synthetic_color_transform_out
+Get-Content build\synthetic_color_transform_out\summary.txt
 ```
 
+- 以上命令均在项目根目录执行；生成器必须先运行，`build\generated_render27` 等样本不会预先存在。`run`/`trace` 的 `--out` 只创建单层目录，若改用 `build\reports\<case>` 等路径，需先确保父目录已存在（例如 `New-Item -ItemType Directory -Force -Path build\reports | Out-Null`）；核对复现结果时建议使用新输出目录（重复使用同一目录会覆盖旧报告）。
 - `docs/trace_example.ini` 已验证真实 CLI 结果：`log_format=valid`、`controlled_ab=improved`（`ae_settle_time_ms 120→40 ms`、`ae_luma_error 11.833→6.667`）、`side_effect=clean`、`hardware_evidence=unverified`（合成来源），3 项指标有效。
 - 完整测试：`ctest --test-dir build\dev --output-on-failure`；最终 v0.5.0 为 242/242 通过、0 skipped；trace QA 实际执行 45 正常 + 340 负例，旧 QA 为 77 图像场景 + 161 负例。
 
@@ -78,11 +80,11 @@ Get-Content build\reports\synthetic_color_transform\summary.txt
 
 - **图像端（`run`）**：用户自行准备同一源/场景/帧范围经外部 ISP 处理的 OFF/ON 输出（NV12 或 PPM），按 `docs/contract.md` schema 1 清单提供模块所需 ROI、格式/开关确认与 v0.4 独立目标参考 PPM；真实同源素材可用 `provenance=real_device` 声明，仓库不附带真实素材。输出仍是文件级 A/B 现象与参考符合度，不认证 RAW 内部处理/寄存器/标定/真机画质。
 - **日志端（`trace`）**：用户按 `docs/contract.md` §13.2–§13.5 提供 `trace_schema=1` 清单、22 核心列逐帧 CSV、真实逐帧原始观测扩展列、独立参考与场景事件相对时刻；`provenance=device_record` 用于真实设备日志声明。仓库不提供真实设备日志或 SDK/设备访问。
-- **硬件声明仅为日志证据，不验证来源（保留限制）**：`provenance`/`source`/`device`/`scene` 是无签名自由文本，`device_record` 只是进入硬件证据判定的声明门槛；`hardware_evidence=confirmed` 仅表示日志执行字段/事件/参考/观测自洽，不证明真实设备运行、真实传感器存在或数据来源；`synthetic_selfcheck` 被强制 `unverified`。真实硬件/来源核验需设备签名、采集链路认证或设备桥，超出纯文件 C11 层。
-- **帧级多参考限制（保留限制）**：帧级只有一组 `reference_present/valid/independent/reference_missing`；A09 可使用主参考 `af_target` 与额外 `af_target_near`/`af_target_far`，但每帧只能表达主/总体参考状态，额外参考状态只在清单级检查，不能逐帧分别标记每个参考的缺失；若未来需要需扩展公共 API/采集约定。
+- **硬件声明仅为日志证据，不验证来源（保留限制）**：`provenance`/`source`/`device`/`scene` 是无签名自由文本，`device_record` 只是进入硬件证据判定的声明门槛；`hardware_evidence=confirmed` 仅表示日志执行字段/事件/参考/观测自洽，不证明真实设备运行、真实传感器存在或数据来源；`synthetic_selfcheck` 被强制 `unverified`（最终 CLI 报告原因 `synthetic_selfcheck_hardware_evidence_unverified`，S04 DUMMY 为 `capability_only_unverified`；模块直调内部原因以各模块文档为准）。真实硬件/来源核验需设备签名、采集链路认证或设备桥，超出纯文件 C11 层。
+- **B4 帧级多参考限制（保留限制）**：帧级只有一组 `reference_present/valid/independent/reference_missing`；A09 可使用主参考 `af_target` 与额外 `af_target_near`/`af_target_far`，但每帧只能表达主/总体参考状态，额外参考状态只在清单级检查，不能逐帧分别标记每个参考的缺失；若未来需要需扩展公共 API/采集约定。
 - **S04 DUMMY 仅占位**：只作能力/接口标记 `dummy_interface_flag`，`controlled_ab`/`hardware_evidence` 恒 `unverified`、`side_effect=unmeasured`，不产生质量收益，也不验证真实设备行为。
-- **目标参考匹配限制**：v0.4 图像目标参考由用户提供，自证规则仅保守排除完整像素相同参考，不能反推来源；真实参考对齐/场合同源性由实验设计保证。
-- **验收边界**：25 个图像模块 + 15 个日志族共 40 族覆盖，但**不是 40 项实机画质/硬件验收**；所有内置样本/测试/报告均为 `synthetic_selfcheck` 或契约/QA 自检，不代表真实 ISP、RAW 内部、真机画质或设备闭环收益；验收范围以本仓库文件/日志证据自检为限。
+- **目标参考匹配限制**：v0.4 图像目标参考由用户提供，公共自证规则仅保守排除完整像素相同参考（色卡为全网格均值相同），不能反推来源；`dehaze` 另有 `haze_region` 四项平均误差均 `<= 0.25 code8` 即判 `scene_not_triggered:arm_a_matches_target_reference` 的局部例外（见 §2 与 `docs/contract.md` §12.2.1）；真实参考对齐/场合同源性由实验设计保证。
+- **验收边界**：25 个图像模块 + 15 个日志族共 40 族覆盖，但**不是 40 项实机画质/硬件验收**；所有内置样本/测试/报告均为 `synthetic_selfcheck` 或本地契约/QA 自检，不代表真实 ISP、RAW 内部、真机画质或设备闭环收益；验收范围仅限本仓库文件/日志证据自检。
 
 ## 6. 版本与提交记录
 

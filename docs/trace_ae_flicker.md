@@ -89,8 +89,9 @@ worse:    loss >= min_abs 且 (a > 0 时 loss/a >= 0.10；a == 0 时按绝对差
 | `not_effective` | `effective=no`、`readback_ok=no`，或非空 `applied != requested` | `not_confirmed` | `unverified`（`execution_evidence_not_effective:...`） |
 | `contradicted` | `readback != applied`、`effective=yes && readback_ok=no`、帧配置/状态与清单冲突 | `contradicted` | `unverified`（`execution_evidence_contradicted:...`） |
 
-- `provenance != "device_record"` 时 `hardware_evidence` 恒 `unverified`（`provenance_not_device_record:<provenance>`）；合成/占位不能判硬件有效。
+- 模块直调 `isp_eval_trace_eval_ae_flicker` 时，`provenance != "device_record"` 一律 `hardware_evidence=unverified`（模块原因 `provenance_not_device_record:<provenance>`）；合成/占位不能判硬件有效。
 - 事件未对齐/缺事件/缺参考/短序列可分别阻断对应结论；`hardware_evidence` 不因 `controlled_ab = improved` 自动确认。
+- **直接 API 与 CLI 最终输出**：CLI 最终报告（`isp_eval trace`）在 `log_format=valid` 且 `provenance=synthetic_selfcheck` 时无条件强制 `hardware_evidence=unverified`（原因 `synthetic_selfcheck_hardware_evidence_unverified`，覆盖模块直调原因 `provenance_not_device_record:synthetic_selfcheck`）；`log_format!=valid` 时统一为 `unverified`（原因 `log_format_not_valid:<log_format_reason>`）；`device_record` 按上表与 runner 审计给 `confirmed`/`not_confirmed`/`contradicted`/`unverified`；其他非设备来源在审计一致时保持 `unverified`（模块原因 `provenance_not_device_record:<provenance>`），若审计发现矛盾/未生效可由 runner 升级为 `contradicted`/`not_confirmed`，永不 `confirmed`。即使 `device_record` 得到 `confirmed`，也只表示声明与日志内执行字段一致，不确认真实硬件、传感器、频闪光源、寄存器/标定、采集来源或画质；报告 `data_note` 保留该限制。
 
 ---
 

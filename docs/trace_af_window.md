@@ -59,14 +59,16 @@
 
 与 `controlled_ab` 独立，不因 `controlled_ab=improved` 自动确认：
 
-1. `log_format != valid` → `unverified`（`log_format_invalid:...`）。
+1. `log_format != valid` → `unverified`（模块直调原因 `log_format_invalid:...`）。
 2. 必须存在唯一共享扰动事件（`perturbation|stimulus`、`arm=both`）；缺失/多个 → `unverified`（`missing_perturbation_event:...` / `ambiguous_perturbation_event:...`）。
 3. 两臂各取窗内最早响应统计行作为执行证据帧；任一臂缺失 → `unverified`（`missing_execution_frames:arm=...`）。
 4. 每帧解析执行字段（帧字段非空优先，否则沿用清单 `[arm_a]`/`[arm_b]`）：`config_requested/config_readback/config_applied` 非空、`effective`/`readback_ok` 非 `unknown`。
 5. 矛盾优先判 `contradicted`：`effective=yes && readback_ok=no`；或 `config_readback != config_applied` 且 `effective=yes` 或 `readback_ok=yes`。
 6. 明确未执行（无矛盾时）判 `not_confirmed`：`effective=no` 或 `readback_ok=no`。
 7. 缺执行字段判 `unverified`：`effective=unknown` 或 `readback_ok=unknown` 或配置为空。
-8. 仅当两臂执行证据帧 `effective=yes`、`readback_ok=yes`、`config_readback == config_applied` 且非空，且清单 `provenance = device_record` → `confirmed`；`synthetic_selfcheck` 或其他非 `device_record` → `unverified`（`provenance_not_device_record:...`）。只写 `readback_ok=yes` 或 `stable=yes` 不足以 `confirmed`。
+8. 仅当两臂执行证据帧 `effective=yes`、`readback_ok=yes`、`config_readback == config_applied` 且非空，且清单 `provenance = device_record` → `confirmed`；`synthetic_selfcheck` 或其他非 `device_record` → `unverified`（模块直调原因 `provenance_not_device_record:<prov>:synthetic_or_non_device_cannot_confirm_hardware`；矛盾/未生效优先于该分支）。只写 `readback_ok=yes` 或 `stable=yes` 不足以 `confirmed`。
+
+**直接 API 与 CLI 最终输出**：以上为模块直调 `isp_eval_trace_eval_af_window` 的顺序；执行证据状态先于 provenance 检查，因此模块直调遇到 `synthetic_selfcheck`/其他非 `device_record` 且执行字段矛盾或未生效时，可能先返回 `contradicted`/`not_confirmed`。CLI 最终报告（`isp_eval trace`）在 `log_format=valid` 且 `provenance=synthetic_selfcheck` 时由 runner 无条件覆盖为 `hardware_evidence=unverified`，原因 `synthetic_selfcheck_hardware_evidence_unverified`（即使模块直调为 `contradicted`/`not_confirmed`）；`log_format!=valid` 时为 `unverified`、原因 `log_format_not_valid:<log_format_reason>`；`device_record` 按上述执行证据/审计给 `confirmed`/`not_confirmed`/`contradicted`/`unverified`；其他非设备来源可由 runner 审计升级为 `contradicted`/`not_confirmed`，一致证据下保持模块 `unverified`/`provenance_not_device_record:...`，永不 `confirmed`。即使 `device_record` 得到 `confirmed`，也只表示声明与日志内执行字段一致，不确认真实硬件、采集来源或画质。
 
 ---
 
@@ -82,6 +84,8 @@
 | 窗口错（目标不在窗内/`start>=end`/A/B 窗口不同） | `valid` | `unverified`（`wrong_window:...` / `invalid_window_config:...` / `window_config_mismatch:...`） | 按 §5 独立评估 | 全部无效 / `unmeasured` |
 | 统计值非法（总峰/总能量非正、窗外能量或窗内峰越界、负值） | `valid` | `unverified`（`invalid_window_stats:...`） | 按 §5 独立评估 | 全部无效 / `unmeasured` |
 | 参考声明自相矛盾或事件/帧/列定义违规 | `invalid` | `unverified` | `unverified` | 全部无效 / `unmeasured` |
+
+注：本表为模块直调结果与原因码；经 `isp_eval trace` CLI 运行时，`log_format!=valid` 统一输出 `log_format_not_valid:<log_format_reason>`，`synthetic_selfcheck` 的 `hardware_evidence` 一律 `unverified`（原因 `synthetic_selfcheck_hardware_evidence_unverified`），`device_record`/其他非合成来源按 §5 执行证据与 runner 审计处理。
 
 ---
 

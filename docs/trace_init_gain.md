@@ -6,7 +6,7 @@
 - 独占路径：`src/trace_init_gain/**`、`tests/trace_init_gain/**`、本文件。
 - 只做纯 C11、纯内存的设备状态/行为日志评估；不读 RAW、不驱动设备、不调用 SDK、不联网、不依赖真实硬件。解析 runner、清单/CSV 读取与报告写出属于 `isp_eval_trace_io`，不在本模块内。
 - **控制/初始化状态不是画质提升**：`controlled_ab` 恒为 `unverified`（原因 `controlled_ab_not_applicable:init_gain_state_only`）。本模块只把状态量作为独立参考下的设备状态/执行证据，绝不输出画质改善。
-- **合成日志不得作为硬件生效证据**：只有 `provenance = device_record` 才进入硬件执行证据判定；`synthetic_selfcheck` **在一切情况下**固定 `hardware_evidence=unverified`（原因 `synthetic_selfcheck_not_hardware_evidence`，包括执行字段缺失/矛盾/未生效时也不升级为 `not_confirmed`/`contradicted`），其他声明为 `non_device_provenance:<value>`。合成/占位记录只能用于本地自检。
+- **合成日志不得作为硬件生效证据（模块直调与 CLI 最终输出区分）**：模块直调 `isp_eval_trace_eval_init_gain` 时，只有 `provenance = device_record` 才进入硬件执行证据判定；`synthetic_selfcheck` **在一切情况下**固定 `hardware_evidence=unverified`（模块直调原因 `synthetic_selfcheck_not_hardware_evidence`，包括执行字段缺失/矛盾/未生效时也不由模块升级为 `not_confirmed`/`contradicted`），其他非设备声明为 `unverified`（模块原因 `non_device_provenance:<value>`）。经 `isp_eval trace` CLI 运行时，`log_format=valid` 的 `synthetic_selfcheck` 由 runner 无条件强制 `hardware_evidence=unverified`，原因 `synthetic_selfcheck_hardware_evidence_unverified`；`log_format != valid` 时统一为 `unverified`、原因 `log_format_not_valid:<reason>`；其他自定义非设备来源可由 runner 审计在执行字段矛盾/未生效时升级为 `contradicted`/`not_confirmed`，一致时仍为 `unverified`（模块原因 `non_device_provenance:<value>`）；任何来源的 `confirmed` 都只表示声明与日志内执行字段/状态一致，不确认真实硬件或来源。合成/占位记录只能用于本地自检。
 - 区分初始化（`init_ready_time_ms`）与版本/增益档位（`version_match_flag`、`gain_index_match_flag`），并独立记录非预期复位副作用（`unexpected_reset_count`）。
 
 ## 输入、观测列与独立参考
@@ -34,13 +34,15 @@
 
 `valid` 需要：`trace_schema=1`、`module=init_gain`、`trace_id/source/device/scene/provenance/frames_csv` 非空、`time_basis=relative_ms`、至少 1 个事件且事件 id 唯一/kind 合法/时间有效有限/arm 合法、参考声明合法（名称唯一、kind/source 语义、`present!=yes` 或 `valid!=yes` 时 `missing_reason` 必填、有 `value` 时单位必填且有限）、观测列声明合法（非空/唯一/不与 22 个核心列重名）、逐帧行完整：arm 为 A/B、`time_valid` 且时间有限、按文档顺序全局 `time_ms` 单调不减、`(arm,frame_index)` 唯一、source/device/scene 与清单一致、三态枚举合法、帧事件引用与清单事件一致、`config_requested/config_readback/config_applied` 与清单 A/B 元数据兼容（允许逐行细化，不允许冲突）、有效观测值必须有限。
 
-任何不满足：`log_format=invalid`（原因带具体前缀），`controlled_ab=unverified`、`hardware_evidence=unverified`（原因 `log_format_invalid`），所有指标无效（`log_format_invalid`），副作用 `unmeasured`。逐行 `effective/readback_ok` 非 unknown 时优先于清单元数据；为空/unknown 时回退清单元数据。配置字符串兼容定义为相等或按 `; , | 空格 tab` 边界互为包含（例如 `mode=b` 与 `mode=b;extra=1` 兼容）。
+任何不满足：`log_format=invalid`（原因带具体前缀），`controlled_ab=unverified`、`hardware_evidence=unverified`（模块直调原因 `log_format_invalid`；CLI 最终报告原因为 `log_format_not_valid:<reason>`），所有指标无效（`log_format_invalid`），副作用 `unmeasured`。逐行 `effective/readback_ok` 非 unknown 时优先于清单元数据；为空/unknown 时回退清单元数据。配置字符串兼容定义为相等或按 `; , | 空格 tab` 边界互为包含（例如 `mode=b` 与 `mode=b;extra=1` 兼容）。
 
 ## `hardware_evidence` 判定
 
 仅当 `log_format=valid` 且依次满足：选中帧两臂对齐 → 全部 4 个必需指标有效 → 选中帧 `missing_fields` 为空 → 独立参考 `expected_state` 可用 → 选中帧未显式否定参考 → `provenance=device_record` → 两臂执行证据齐全一致，才进入状态验收；否则为 `unverified` 并写明原因。
 
 执行证据（每臂，帧字段优先、空/unknown 回退清单元数据）：`config_requested/config_readback/config_applied` 非空且 `effective/readback_ok` 非 unknown；缺字段 `unverified`（`missing_execution_evidence:...`）；`effective=yes && readback_ok=no` 或 readback 与 applied 不兼容为 `contradicted`；applied 与 requested 不兼容为 `contradicted`；`effective=no` 为 `not_confirmed`（读出正常但未生效为 `readback_ok_but_not_effective:...`）；`readback_ok=no` 为 `not_confirmed`。两臂聚合优先级：`contradicted` > `not_confirmed` > `unverified`。
+
+**直接 API 与 CLI 最终输出**：以上为模块直调 `isp_eval_trace_eval_init_gain` 的规则；CLI 最终报告（`isp_eval trace`，由 `trace_io` runner 写出）在 `log_format=valid` 且 `provenance=synthetic_selfcheck` 时无条件强制 `hardware_evidence=unverified`（原因 `synthetic_selfcheck_hardware_evidence_unverified`，不保留模块直调原因 `synthetic_selfcheck_not_hardware_evidence`）；`log_format!=valid` 时为 `unverified`、原因 `log_format_not_valid:<log_format_reason>`；`device_record` 按上述执行证据/状态验收与 runner 审计给 `confirmed`/`not_confirmed`/`contradicted`/`unverified`；其他非设备来源可由 runner 审计升级为 `contradicted`/`not_confirmed`，一致字段下保持 `unverified`（模块原因 `non_device_provenance:<value>`），永不 `confirmed`。即使 `device_record` 得到 `confirmed`，也只表示声明与日志内执行字段/状态一致，不确认真实硬件、寄存器/标定、采集来源或画质。
 
 状态验收（只看 B 臂状态值，A 为基线对照；`init_ready_time_ms` 验收预算冻结为 **1000 ms**，≤1000 通过、>1000 超时）：
 
@@ -56,7 +58,7 @@
 
 - 正例：`device_record`、独立期望状态、事件 1000 ms / 帧 1000 ms（容差 100 ms）、A/B 观测齐全、B 版本/增益索引=1、无复位、初始化 100 ms → `log_format=valid`、`controlled_ab=unverified`、`hardware_evidence=confirmed`、副作用 `clean`。
 - 反例：B 读出/回读均为 `mode=b`、`readback_ok=yes` 但 `effective=no` → 日志格式仍有效，`hardware_evidence=not_confirmed`（`readback_ok_but_not_effective:arm_b`），不通过。
-- 反例：B 增益索引=0 或版本=0 → `contradicted`；初始化 1000.001 ms → 超时 `not_confirmed`；`synthetic_selfcheck` → `hardware_evidence=unverified`。
+- 反例：B 增益索引=0 或版本=0 → `contradicted`；初始化 1000.001 ms → 超时 `not_confirmed`；`synthetic_selfcheck` → `hardware_evidence=unverified`（模块直调原因 `synthetic_selfcheck_not_hardware_evidence`；CLI 最终报告原因 `synthetic_selfcheck_hardware_evidence_unverified`）。
 
 ## 测试与未测项
 

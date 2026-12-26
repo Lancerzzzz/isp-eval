@@ -27,13 +27,16 @@
   - `trace_dispatch.c`：15 族可选目标分派表；
   - `trace_report.c`：`summary.txt` / `metrics.csv` 输出、目录/覆盖/失败清理；
   - `trace_io.c`：`isp_eval_trace_run_file()` 编排入口。
-- 测试目录 `tests/trace_io/`：`test_trace_io.c`（12 个主题）、`test_missing_dependency.c`
+- 测试目录 `tests/trace_io/`：`test_trace_io.c`（13 个主题）、`test_missing_dependency.c`
   （真实产品库缺依赖）、`test_cli_missing_module.c`（真实 CLI 端到端缺模块）、
   `fake_modules.c`（**仅测试库**编译的隔离假求值器）、`test_util.c`。假源不进入
   `isp_eval_trace_io`、CLI 或任何产品目标。
 - 顶层未改动；`src/cli/CMakeLists.txt` 既有的 `if(TARGET isp_eval_trace_io)` 自动把
-  本库接入 CLI；当前版本 15 个 `src/trace_<token>` 业务库均已合入并链接，`trace`
-  子命令实际可用，缺库时仍诚实退出 `3`、不写报告。
+  本库接入 CLI，使 `trace` 子命令从“缺解析库”转为调用本 runner。初版基线尚无
+  `src/trace_<token>` 业务库时，有效 `trace` 调用会如实退出 `3` 且不写报告；当前全量
+  集成已链接 15 个 `src/trace_<token>` 业务库，真实 `isp_eval trace` 可运行并写出
+  `summary.txt`/`metrics.csv`（最终状态见 §8）。若部分构建缺少某个业务库，runner 仍按
+  §2 明确报不可用、退出 `3` 且不写报告。
 
 ## 2. 运行顺序与错误分级
 
@@ -196,32 +199,50 @@ runner 在求值器前后独立执行以下检查，任何业务求值器都不�
     `improved/no_significant_change/worse` 并保留；否则降级 `unverified` 并写原因。
     无 `CONTROLLED_AB` 标记的模块：DUMMY/RGBIR 恒 `unverified`（原因
     `capability_only_unverified`）；S01 `init_gain` 恒 `unverified`（原因
-    `controlled_ab_not_applicable`）。S04 DUMMY 的 `hardware_evidence` 也恒强制
-    `unverified`（`capability_only_unverified`）。
-  - `hardware_evidence`：DUMMY 恒 `unverified`；其他模块评估器给出 `confirmed` 时，
-    若审计为 `contradicted` -> 覆盖为 `contradicted`；审计 `not_confirmed` -> 覆盖为
-    `not_confirmed`；事件时间未对齐 -> `unverified`；帧 `missing_fields` 含执行证据类
-    字段（`config_*`/`effective`/`readback*`）-> `unverified`；审计 `unverified` ->
-    `unverified`（原因含缺项）；仅当全部通过才保留 `confirmed`。评估器给
-    `unverified` 时，若审计发现 `contradicted`/`not_confirmed` 则如实升级为对应结论，
-    否则不升级；评估器给 `not_confirmed` 时若审计 `contradicted` 则覆盖为
-    `contradicted`；评估器给 `contradicted` 保留。只靠 `readback_ok=yes`、`stable=yes`
-    或 `controlled_ab=improved` 不会自动变成 `confirmed`。参考缺失只影响
-    `controlled_ab`；对非合成来源（如 `device_record`），独立执行证据齐全时
-    `hardware_evidence` 仍可按审计给 `confirmed`/`contradicted`/`not_confirmed`
-    （三类结论分开报告）。**安全边界**：`provenance = synthetic_selfcheck` 时 runner
-    无条件强制 `hardware_evidence = unverified`（原因
-    `synthetic_selfcheck_hardware_evidence_unverified`；`log_format != valid` 时仍为
-    `unverified` + `log_format_not_valid`），即使评估器声称 `confirmed/contradicted/
-    not_confirmed` 或审计字段完整/矛盾也不例外。其 `controlled_ab` 仍在结构正确、事件
-    时间对齐、独立参考与关键值齐全、副作用已测且执行证据审计通过时另行判断；
-    I07 RGBIR、S01 init_gain、S04 DUMMY 永不输出 `controlled_ab=improved`
-    （RGBIR/S01 为 `unverified`，S04 为 `capability_only_unverified`），S02 bypass
-    正确切换并恢复无净变化可报 `no_significant_change`。
+    `controlled_ab_not_applicable`）。
+  - `hardware_evidence`（CLI 最终报告，按顺序判定）：
+    1. `log_format != valid`：不调用业务求值器，统一 `unverified`，原因
+       `log_format_not_valid:<log_format_reason>`（对所有模块含 S04 DUMMY 生效，指标
+       无效、副作用 `unmeasured`）。
+    2. `log_format=valid` 且 `module` 为 S04 DUMMY：恒 `unverified`，原因
+       `capability_only_unverified`（`controlled_ab` 同为 `unverified`/
+       `capability_only_unverified`，`side_effect` 恒 `unmeasured`）。
+    3. `log_format=valid` 且 `provenance=synthetic_selfcheck`：非 DUMMY 模块一律
+       `unverified`，原因 `synthetic_selfcheck_hardware_evidence_unverified`；runner
+       无条件覆盖模块直调结果（即使模块直调返回 `confirmed`/`contradicted`/
+       `not_confirmed` 或其它模块级原因，也不保留）。其 `controlled_ab` 仍在结构正确、
+       事件时间对齐、独立参考与关键值齐全、副作用已测且执行证据审计通过时另行判断；
+       I07 RGBIR、S01 init_gain、S04 DUMMY 永不输出 `controlled_ab=improved`
+       （RGBIR/S01 为 `unverified`，S04 为 `capability_only_unverified`），S02 bypass
+       正确切换并恢复无净变化可报 `no_significant_change`。
+    4. 其他来源：模块评估器给出 `confirmed` 时，若审计为 `contradicted` -> 覆盖为
+       `contradicted`；审计 `not_confirmed` -> 覆盖为 `not_confirmed`；事件时间未对齐 ->
+       `unverified`；帧 `missing_fields` 含执行证据类字段（`config_*`/`effective`/
+       `readback*`）-> `unverified`；审计 `unverified` -> `unverified`（原因含缺项）；
+       仅当全部通过才保留 `confirmed`。评估器给 `unverified` 时，若审计发现
+       `contradicted`/`not_confirmed` 则如实升级为对应结论（例如其他非设备来源
+       `vendor_custom` 搭配读回/生效矛盾可由 runner 审计升级为 `contradicted`，原因
+       `hardware_contradicted:...`），否则不升级（其他非设备来源在审计一致时保留模块
+       的 `unverified` 及模块原因，永不 `confirmed`）；评估器给 `not_confirmed` 时若
+       审计 `contradicted` 则覆盖为 `contradicted`；评估器给 `contradicted` 保留。
+       只靠 `readback_ok=yes`、`stable=yes` 或 `controlled_ab=improved` 不会自动变成
+       `confirmed`。参考缺失只影响 `controlled_ab`；`device_record` 在独立执行证据
+       齐全时可按模块规则/审计给 `confirmed`/`contradicted`/`not_confirmed`（三类结论
+       分开报告）。
+    **模块直调原因码与 CLI 报告原因码**：模块直调（`isp_eval_trace_eval_<token>()`）
+    的规则与原因码见各族文档，例如 `synthetic_selfcheck_not_hardware_evidence`、
+    `synthetic_selfcheck:cannot_confirm_hardware`、`provenance_not_device_record:...`、
+    `non_device_provenance:...`、`hardware_execution_confirmed:...` 等；CLI 最终报告对
+    合成的非 DUMMY 项固定写 `synthetic_selfcheck_hardware_evidence_unverified`，
+    DUMMY 写 `capability_only_unverified`，格式门控失败写
+    `log_format_not_valid:<log_format_reason>`。按 `summary.txt` 写断言或脚本时应使用
+    CLI 原因码，不要把模块直调原因码当作 CLI 报告原因码。
     **硬件证明边界**：`provenance`、`device`、`source`、`scene` 都是未签名的自由文本
-    元数据，runner 绝不以其单独证明硬件；非 `synthetic_selfcheck` 的
-    `hardware_evidence=confirmed` 仍只是模块规则 + 本日志内 readback/applied/effective
-    一致性的本地结论，不代表真实设备认证或硬件验收；报告 `data_note` 保留该限制。
+    元数据，runner 绝不以其单独证明硬件；即使 `device_record` 且
+    `hardware_evidence=confirmed`，也仅表示日志声明来源为 `device_record` 且本日志内
+    readback/applied/effective 等执行字段相互一致，不代表真实设备认证、真实传感器/
+    寄存器/标定、真实来源或硬件验收；其他非设备来源不会被判为 `confirmed`；报告
+    `data_note` 保留该限制。
   - 指标归一化：有效指标必须有限（非有限降级无效并写 `non_finite_value`）；无效指标
     必须有原因（空补 `unspecified`）；非法 role/direction 降级无效；`side_effect_note`
     空值按状态补 `not_measured`/`unspecified`。

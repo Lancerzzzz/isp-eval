@@ -36,7 +36,7 @@ ctest --test-dir build\dev --output-on-failure
 也可直接使用本机已有 GCC 仅编译本路两个目标验证：
 
 ```powershell
-$gcc = "D:\Program Files\CodeBlocks\MinGW\bin\gcc.exe"   # 或 PATH 中已有 gcc
+$gcc = "gcc"   # 如 gcc 不在 PATH，请改为本机 gcc.exe 的完整路径
 New-Item -ItemType Directory -Force -Path build\detail | Out-Null
 & $gcc -std=c11 -Wall -Wextra -Wpedantic -O2 -static -I tools/synth_detail `
   tools/synth_detail/main.c tools/synth_detail/synth_detail_cases.c tools/synth_detail/synth_detail_render.c `
@@ -181,5 +181,5 @@ Pop-Location
 
 - **纯合成解析样本**：噪声为固定哈希均匀整数噪声，场景为解析条带/点阵/阶跃，不模拟真实传感器噪声、CFA、镜头 PSF、局部色调映射或真实 ISP；不可当作真实图像质量验收数据。副作用例采用“guard 整体抹平/去饱和”的极端代价表达，用于验证求值器是否能检出副作用，阈值的合理性由各模块求值器文档独立定义。
 - **公共集成现状**：合并 `2c23a10` 与 `397cc0f`（merge commits `5a33285`、`adf70b0`）后，顶层 CMake 自动发现本路两个目录，`include/isp_eval/types.h` / `src/core/types.c` 的模块 token 与清单解析支持 `module = luma_nr|chroma_nr|sharpness|dpc|despike`（schema 1 与 `provenance = synthetic_selfcheck` 语义不变），v0.2 五个求值器库（`src/luma_nr`、`src/chroma_nr`、`src/sharpness`、`src/dpc`、`src/despike`）已随 `397cc0f` 合入。真实 `isp_eval.exe run` 对 3 个 sharpness 样本均退出码 0 并写出完整报告（指标见 §4.3）。
-- **后续联调/剩余事项**：`docs/sharpness.md` §8.4 属于锐化作者的文件，仍记录修复前的 ROI 污染诊断与样本修正建议（本路按约定未改产品/QA/他人文档），需由锐化作者或公共集成同步更新该说明；`397cc0f` 在 `tests/sharpness` 中保留的旧 ROI 污染反例夹具保持不变并继续断言 `unverified`/`anti_misjudgment:contrast_inflation`。其余 14 个 `synth_detail` 样本的完整 CLI/QA 端到端回放由 QA/集成负责，本路按任务实跑 3 个 sharpness 样本；详细案例名与预期见 §3。
+- **历史联调记录（已关闭）**：早期 `docs/sharpness.md` §8.4 曾记录修复前的 ROI 污染诊断与样本修正建议（属于锐化作者文件）；`tests/sharpness` 中保留的旧 ROI 污染反例夹具保持不变并继续断言 `unverified`/`anti_misjudgment:contrast_inflation`。当前 `synth_detail` 全部 15 例已纳入全量构建与 CLI/QA 回归，真实 CLI 回放 15/15 退出 0 且 verdict 与预期一致，当前全量干净构建零告警、CTest 242/242 通过；本路无剩余待联调项，详细案例名与预期见 §3。
 - **原工具与 19 例**：本路未触碰 `tools/synth/`、`tests/synth/`、`docs/synth.md`、`samples/`；原 71 项 CTest 仍全绿，原 `isp_eval_synth` 仍生成 19 目录/63 文件/704,255 字节。本生成器运行输出默认不入库，请使用 `build/` 等已忽略目录，不提交生成的大图/媒体文件。

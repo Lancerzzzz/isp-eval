@@ -117,8 +117,8 @@
 
 1. `log_format != valid` → `unverified`，原因 `log_format_invalid:<detail>`。
 2. `provenance != device_record` → `unverified`：
-   - `synthetic_selfcheck` → `synthetic_selfcheck_not_hardware_evidence`（合成记录禁止标为硬件验证；但其合法一致的观测列仍正常计算指标/副作用）；
-   - 其他非空显式值 → `provenance_not_device_record:<value>`。
+   - `synthetic_selfcheck` → `synthetic_selfcheck_not_hardware_evidence`（模块直调原因；合成记录禁止标为硬件验证，但其合法一致的观测列仍正常计算指标/副作用）；
+   - 其他非空显式值 → `provenance_not_device_record:<value>`（模块直调原因）。
 3. 必需参考 `reference.hardware_spec` 语义门槛：缺失 / `present!=yes` → `missing_reference:hardware_spec[:reason]`；`valid!=yes` → `invalid_reference:hardware_spec[:reason/state]`；`independent!=yes` → `non_independent_reference:hardware_spec` 或 `reference_independence_unknown:hardware_spec`；`missing_reason` 非空 → `reference_missing_reason:hardware_spec:<reason>`；`unit=flag` 且 `value` 非 0/1 → `invalid_reference_value:hardware_spec:flag_not_0_or_1`。以上均 `unverified`。
 4. 至少各有 1 条 A 帧与 B 帧，否则 `unverified`（`missing_arm_frames:A/B`）。
 5. **结构化矛盾证据 → `contradicted`**（优先于缺失/未执行）：
@@ -145,6 +145,8 @@
 
 - `stable = yes` 只是输入标志，不参与确认、对齐或证据门槛；只写 `stable=yes` 或 `readback_ok=yes` 而无三列结构化值、能力事件对齐、独立参考与执行证据的日志保持 `unverified`。
 - `controlled_ab` 在 `log_format=valid` 时恒 `unverified`、原因 `capability_only_unverified`；格式无效时原因随 `log_format_invalid:<detail>`。不存在任何分支输出 `improved` 或质量“全面改善”。
+
+**直接 API 与 CLI 最终输出**：以上为模块直调 `isp_eval_trace_eval_rgbir` 的判定与模块级原因。CLI 最终报告（`isp_eval trace`，由 `trace_io` runner 写出）在 `log_format=valid` 时对 `provenance=synthetic_selfcheck` 无条件强制 `hardware_evidence=unverified`，原因 `synthetic_selfcheck_hardware_evidence_unverified`（不保留模块直调原因 `synthetic_selfcheck_not_hardware_evidence`）；`log_format!=valid` 时由 runner 统一为 `unverified`、原因 `log_format_not_valid:<log_format_reason>`；`device_record` 按上述结构化证据与 runner 审计给 `confirmed`/`not_confirmed`/`contradicted`/`unverified`；其他非设备来源可由 runner 审计升级为 `contradicted`/`not_confirmed`，一致证据下保持 `unverified`（模块原因 `provenance_not_device_record:<value>`），永不 `confirmed`。即使 `device_record` 得到 `confirmed`，也只表示声明与日志内结构化观测/执行/参考字段一致，不确认真实传感器、IR 滤光/照明、采集来源或画质。
 - 自由文本（设备名/来源/场景名/config/description/reference.expected）**不作正向证据**；忽略这些文本不会为硬件确认加分或减分。公共 trace schema 尚无专用 `sensor_type` 等结构化枚举字段，因此本模块以“三列结构化观测 + 结构化硬件规格状态/flag 值 + 实际执行/对齐字段”作为现有契约下的保守替代，不以字符串猜测补齐。
 
 ---
@@ -170,7 +172,7 @@
   - **伪名称/伪文本回归**（`trace_id/source/device/scene` 全含 `rgbir`、config 含 `sensor=rgbir;ir_illumination=on`、`expected` 含 `rgbir...`、规格 flag=1，但无观测列 → 指标全无效、硬件 `unverified`，不确认；同名文本下只有结构化列齐全才 `confirmed`）；
   - **缺列回归**（分别缺 capability/illumination/contamination 列、全部缺列 → 对应指标 `missing_value`，硬件 `unverified` 并指出缺哪项结构化证据，缺污染列时副作用 `unmeasured`，不推导不确认）；
   - 普通 Bayer（结构化能力=0，即使文本/名称声称 RGBIR/IR → `no_ir_capability:ordinary_bayer`）；
-  - 合成 `synthetic_selfcheck`（合法一致观测仍有效计算指标/副作用 clean/cost，但 `hardware_evidence` 恒 `unverified`、原因含 synthetic；`controlled_ab` 恒 `unverified`）；
+- 合成 `synthetic_selfcheck`（合法一致观测仍有效计算指标/副作用 clean/cost，但 `hardware_evidence` 恒 `unverified`：模块直调原因 `synthetic_selfcheck_not_hardware_evidence`，CLI 最终报告原因 `synthetic_selfcheck_hardware_evidence_unverified`；`controlled_ab` 恒 `unverified`）；
   - 参考缺失/无效/非独立/带 `missing_reason`/格式错误、能力事件缺失与事件相对时间对齐（帧号相同但时间超出容差、容差边界、`sync_tolerance_ms=0`、事件仅 A 臂、有限负时间）、配置未生效 `not_confirmed`；
   - 结构化矛盾回归（applied≠readback、effective=yes/readback_ok=no、照明=1 且未生效、规格 flag=0/1 与能力/照明 flag 冲突、污染/能力 flag 跨帧不一致、对齐帧缺结构化值不能借用未对齐帧）；
   - A=B 无变化、污染 flag 代价、`visible_loss`/`noise` 附加代价量化、IR 泄漏/偏色/可见光损失/噪声独立测量量化与多帧平均、无帧/缺臂/缺值/`missing_fields`/帧参考不可用、全量 `log_format` 负例、flag 越界/冲突、NaN/Inf、`DBL_MAX` 溢出、`UINT64_MAX` 索引与 API 空参数。
