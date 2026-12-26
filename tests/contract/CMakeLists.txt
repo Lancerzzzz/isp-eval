@@ -43,3 +43,26 @@ endforeach()
 isp_eval_enable_warnings(isp_eval_contract_v03_test)
 
 add_test(NAME contract_v03_modules COMMAND isp_eval_contract_v03_test)
+
+add_executable(isp_eval_contract_v04_test test_v04_contract.c)
+target_link_libraries(isp_eval_contract_v04_test PRIVATE isp_eval_core)
+if(TARGET isp_eval_io)
+    target_link_libraries(isp_eval_contract_v04_test PRIVATE isp_eval_io)
+    target_compile_definitions(isp_eval_contract_v04_test PRIVATE ISP_EVAL_TEST_HAVE_IO=1)
+endif()
+foreach(v04_module color_to_gray hsv saturation contrast_brightness gamma adaptive_gamma color_transform dehaze temperature_compensation)
+    string(TOUPPER "${v04_module}" v04_module_upper)
+    if(TARGET isp_eval_${v04_module})
+        target_link_libraries(isp_eval_contract_v04_test PRIVATE isp_eval_${v04_module})
+        target_compile_definitions(isp_eval_contract_v04_test PRIVATE
+            "ISP_EVAL_TEST_HAVE_${v04_module_upper}=1")
+    endif()
+endforeach()
+isp_eval_enable_warnings(isp_eval_contract_v04_test)
+
+add_test(NAME contract_v04_modules COMMAND isp_eval_contract_v04_test)
+
+add_executable(isp_eval_contract_v04_target_ref_test test_v04_target_ref.c)
+target_link_libraries(isp_eval_contract_v04_target_ref_test PRIVATE isp_eval_core)
+isp_eval_enable_warnings(isp_eval_contract_v04_target_ref_test)
+add_test(NAME contract_v04_target_ref_identity COMMAND isp_eval_contract_v04_target_ref_test)

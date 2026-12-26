@@ -72,6 +72,54 @@ isp_eval_status isp_eval_pair_reader_next(isp_eval_pair_reader *reader, isp_eval
 bool isp_eval_ref_available(const isp_eval_eval_input *input, isp_eval_ref_kind kind, char *reason, size_t reason_size);
 
 /*
+ * Shared v0.4 target-reference identity check (public core helper used by
+ * direct analyzer tests and the real CLI/CLI-launched evaluators).
+ *
+ * A target reference for a v0.4 target-referenced module must be independent
+ * of arm_a scoring-frame input pixels. This helper compares frames already
+ * read by the caller; it never reads/resets sources itself, never consumes
+ * warmup/scoring stream entries, and never affects read-failure injection.
+ * The comparison is purely content-based, never based on sample names, paths
+ * or global statistical means:
+ *  - full-frame target references (ref.full_color / ref.dark / ref.bright):
+ *    an exact pixel-for-pixel full-frame match between the PPM RGB8 target and
+ *    the arm_a frame decoded with its declared range/matrix and stride is
+ *    self-referential. A reference differing in even one pixel (highly
+ *    similar but distinct) or matching only a local region is not rejected.
+ *  - color_chart target references (ref.color_chart for hsv/saturation):
+ *    when PPM dimensions equal the arm frame dimensions, an exact full-image
+ *    match is self-referential; independently of dimensions, if every
+ *    contract grid cell (chart_cols/rows/inset, ref full image and arm_a
+ *    primary ROI sampled independently) has the same mean RGB, the target is
+ *    self-referential at the chart-grid level. Legal independent reference
+ *    dimensions and local cell equality are not rejected.
+ *  - Only arm_a frames are compared; B hitting the target is never rejected.
+ *  - Only v0.4 target-referenced modules are covered; old modules return
+ *    ISP_EVAL_TARGET_REF_NOT_APPLICABLE and are unaffected.
+ *  - Callers invoke this only after their existing format/dimension/grid and
+ *    target-degeneracy/read-error validation so those established reasons keep
+ *    priority. Invalid/incompatible frame views return
+ *    ISP_EVAL_TARGET_REF_NOT_APPLICABLE.
+ *  - A detected self-referential reference returns
+ *    ISP_EVAL_TARGET_REF_SELF_REFERENTIAL and writes a reason containing
+ *    "reference_equals_input:<kind>" (plus scope/frame detail).
+ *
+ * Note: this is a deliberately conservative exclusion of a target reference
+ * that is completely pixel-identical to an arm_a scoring input; it does not
+ * and cannot infer the provenance or intent of a reference from pixels alone.
+ */
+typedef enum isp_eval_target_ref_check_result {
+    ISP_EVAL_TARGET_REF_INDEPENDENT = 0,
+    ISP_EVAL_TARGET_REF_SELF_REFERENTIAL = 1,
+    ISP_EVAL_TARGET_REF_NOT_APPLICABLE = 2
+} isp_eval_target_ref_check_result;
+
+isp_eval_target_ref_check_result isp_eval_target_ref_check_frames(
+    isp_eval_module module, isp_eval_ref_kind kind, const isp_eval_frame_view *target_ref,
+    const isp_eval_frame_view *arm_frame, const isp_eval_roi *chart_primary_roi,
+    const isp_eval_ref_spec *chart_refspec, uint32_t scoring_frame_index, char *reason, size_t reason_size);
+
+/*
  * Module evaluators, implemented by W3-W7 in their own directories.
  *
  * Rules for every evaluator:
@@ -129,5 +177,35 @@ isp_eval_status isp_eval_eval_false_color(const isp_eval_eval_input *input, isp_
                                           isp_eval_error *err);
 isp_eval_status isp_eval_eval_pfc(const isp_eval_eval_input *input, isp_eval_module_result *out,
                                   isp_eval_error *err);
+/*
+ * v0.4 frozen evaluator entry points for target-referenced offline modules
+ * (same signature as existing evaluators; each module owns src/<id>,
+ * tests/<id>, docs/<id>.md and CMake target isp_eval_<id>).
+ * Schema 1 is unchanged and no new manifest fields/reference kinds are added:
+ * required target references reuse ref.full_color / ref.color_chart /
+ * ref.dark / ref.bright. Missing/invalid reference, missing ROI, unsupported
+ * input or missing target evidence must yield UNVERIFIED with a reason, never
+ * a pass. These modules are output-domain only: they cannot certify RAW
+ * internals, blind saturation/brightness increases, or device closed-loop
+ * behavior; unavailable optional libraries must remain honestly unavailable.
+ */
+isp_eval_status isp_eval_eval_color_to_gray(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                            isp_eval_error *err);
+isp_eval_status isp_eval_eval_hsv(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                  isp_eval_error *err);
+isp_eval_status isp_eval_eval_saturation(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                         isp_eval_error *err);
+isp_eval_status isp_eval_eval_contrast_brightness(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                                  isp_eval_error *err);
+isp_eval_status isp_eval_eval_gamma(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                    isp_eval_error *err);
+isp_eval_status isp_eval_eval_adaptive_gamma(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                             isp_eval_error *err);
+isp_eval_status isp_eval_eval_color_transform(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                              isp_eval_error *err);
+isp_eval_status isp_eval_eval_dehaze(const isp_eval_eval_input *input, isp_eval_module_result *out,
+                                     isp_eval_error *err);
+isp_eval_status isp_eval_eval_temperature_compensation(const isp_eval_eval_input *input,
+                                                       isp_eval_module_result *out, isp_eval_error *err);
 
 #endif /* ISP_EVAL_ANALYSIS_H */

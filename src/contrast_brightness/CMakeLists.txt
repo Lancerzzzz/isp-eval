@@ -1,0 +1,4 @@
+add_library(isp_eval_contrast_brightness STATIC contrast_brightness.c)
+
+target_link_libraries(isp_eval_contrast_brightness PUBLIC isp_eval_core)
+isp_eval_enable_warnings(isp_eval_contrast_brightness)

@@ -25,6 +25,15 @@ static const module_name_entry module_name_table[] = {
     {ISP_EVAL_MODULE_CROSSTALK, "crosstalk"},
     {ISP_EVAL_MODULE_FALSE_COLOR, "false_color"},
     {ISP_EVAL_MODULE_PFC, "pfc"},
+    {ISP_EVAL_MODULE_COLOR_TO_GRAY, "color_to_gray"},
+    {ISP_EVAL_MODULE_HSV, "hsv"},
+    {ISP_EVAL_MODULE_SATURATION, "saturation"},
+    {ISP_EVAL_MODULE_CONTRAST_BRIGHTNESS, "contrast_brightness"},
+    {ISP_EVAL_MODULE_GAMMA, "gamma"},
+    {ISP_EVAL_MODULE_ADAPTIVE_GAMMA, "adaptive_gamma"},
+    {ISP_EVAL_MODULE_COLOR_TRANSFORM, "color_transform"},
+    {ISP_EVAL_MODULE_DEHAZE, "dehaze"},
+    {ISP_EVAL_MODULE_TEMPERATURE_COMPENSATION, "temperature_compensation"},
 };
 
 const char *isp_eval_module_name(isp_eval_module module)

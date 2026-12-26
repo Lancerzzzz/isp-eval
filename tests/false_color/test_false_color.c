@@ -455,6 +455,21 @@ static void paint_vertical_step_y(mem_source *s, uint32_t frame, uint32_t rx, ui
     }
 }
 
+static void paint_horizontal_step_y(mem_source *s, uint32_t frame, uint32_t rx, uint32_t ry, uint32_t w, uint32_t h,
+                                    uint32_t split_y, uint8_t dark, uint8_t bright)
+{
+    uint32_t dy;
+    uint32_t dx;
+
+    for (dy = 0u; dy < h; ++dy) {
+        uint8_t *row = s->frames[frame].y + (size_t)(ry + dy) * (size_t)s->stride_y + (size_t)rx;
+        uint8_t v = (ry + dy < split_y) ? dark : bright;
+        for (dx = 0u; dx < w; ++dx) {
+            row[dx] = v;
+        }
+    }
+}
+
 static void paint_horizontal_stripes_y(mem_source *s, uint32_t frame, uint32_t rx, uint32_t ry, uint32_t w,
                                        uint32_t h, uint8_t dark, uint8_t bright)
 {
@@ -509,6 +524,44 @@ static void paint_guard_color_detail(mem_source *s, uint32_t frame)
                        (size_t)(G_X / 2u) * 2u;
         for (dx = 0u; dx < G_W / 2u; ++dx) {
             uint32_t bar = (dx * 4u) / (G_W / 2u);
+            uint8_t u;
+            uint8_t v;
+            if (bar == 0u) {
+                u = 88u;
+                v = 200u;
+            } else if (bar == 1u) {
+                u = 84u;
+                v = 88u;
+            } else if (bar == 2u) {
+                u = 204u;
+                v = 88u;
+            } else {
+                u = 80u;
+                v = 204u;
+            }
+            row[dx * 2u] = u;
+            row[dx * 2u + 1u] = v;
+        }
+    }
+}
+
+static void paint_color_detail_rect(mem_source *s, uint32_t frame, uint32_t rx, uint32_t ry, uint32_t rw,
+                                    uint32_t rh)
+{
+    uint32_t cx0 = rx / 2u;
+    uint32_t cy0 = ry / 2u;
+    uint32_t cx1 = (uint32_t)(((uint64_t)rx + (uint64_t)rw - 1u) / 2u);
+    uint32_t cy1 = (uint32_t)(((uint64_t)ry + (uint64_t)rh - 1u) / 2u);
+    uint32_t cw = cx1 - cx0 + 1u;
+    uint32_t ch = cy1 - cy0 + 1u;
+    uint32_t dy;
+    uint32_t dx;
+
+    paint_checker_y(s, frame, rx, ry, rw, rh, 75u, 125u);
+    for (dy = 0u; dy < ch; ++dy) {
+        uint8_t *row = s->frames[frame].uv + (size_t)(cy0 + dy) * (size_t)s->stride_uv + (size_t)cx0 * 2u;
+        for (dx = 0u; dx < cw; ++dx) {
+            uint32_t bar = (dx * 4u) / cw;
             uint8_t u;
             uint8_t v;
             if (bar == 0u) {
@@ -1325,6 +1378,198 @@ static int test_primary_luma_blur_counterexample(void)
     return 0;
 }
 
+static int test_sample_geometry_roi_positions(void)
+{
+    mem_source *a = mem_create_nv12(96u, 64u, 1u, 1u, 96u, 96u, ISP_EVAL_RANGE_LIMITED, 0xA5u);
+    mem_source *b = mem_create_nv12(96u, 64u, 1u, 1u, 96u, 96u, ISP_EVAL_RANGE_LIMITED, 0xA5u);
+    isp_eval_manifest m;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    const isp_eval_metric_result *fc;
+    const isp_eval_metric_result *frac;
+    const isp_eval_metric_result *edge;
+
+    CHECK(a != NULL && b != NULL);
+    fill_y_all(a, 0u, 128u);
+    fill_uv_all(a, 0u, 128u, 128u);
+    fill_y_all(b, 0u, 128u);
+    fill_uv_all(b, 0u, 128u, 128u);
+    /* Exact v0.3 synthetic sample ROIs: neutral_edges (8,8,48,48), color_detail (64,8,24,48). */
+    paint_mesh_2x2_y(a, 0u, 8u, 8u, 48u, 48u, 0u, 0u, 40u, 192u);
+    paint_mesh_2x2_y(b, 0u, 8u, 8u, 48u, 48u, 0u, 0u, 40u, 192u);
+    paint_primary_false_color(a, 0u, 8u, 8u, 48u, 48u, 16, 16);
+    paint_color_detail_rect(a, 0u, 64u, 8u, 24u, 48u);
+    paint_color_detail_rect(b, 0u, 64u, 8u, 24u, 48u);
+    manifest_setup(&m, 96u, 64u, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_LIMITED);
+    CHECK(add_roi(&m, "neutral_edges", 8u, 8u, 48u, 48u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+    CHECK(add_roi(&m, "color_detail", 64u, 8u, 24u, 48u, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+    CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+    fc = find_metric(&res, "primary_false_color");
+    frac = find_metric(&res, "primary_edge_sample_fraction");
+    edge = find_metric(&res, "primary_luma_edge_strength");
+    CHECK(fc != NULL && fc->valid);
+    CHECK_NEAR(fc->a_value, sqrt(512.0), 1e-9);
+    CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+    CHECK(frac != NULL && frac->valid);
+    CHECK_NEAR(frac->a_value, 1.0, 1e-12);
+    CHECK(edge != NULL && edge->valid && edge->a_value > 50.0);
+    CHECK_NEAR(edge->a_value, edge->b_value, 1e-12);
+    CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    mem_free(a);
+    mem_free(b);
+    return 0;
+}
+
+static int test_odd_even_edge_phases(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    isp_eval_manifest m;
+    isp_eval_module_result res;
+    isp_eval_error err;
+    const isp_eval_metric_result *fc;
+    const isp_eval_metric_result *frac;
+    int phase;
+
+    CHECK(a != NULL && b != NULL);
+    for (phase = 0; phase < 4; ++phase) {
+        double expected_frac = (phase == 0 || phase == 2) ? 0.25 : (48.0 / 256.0);
+        fill_base_scene(a, b, 0u);
+        if (phase == 0) {
+            paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+            paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+        } else if (phase == 1) {
+            paint_vertical_step_y(a, 0u, P_X, P_Y, P_W, P_H, 15u, 40u, 200u);
+            paint_vertical_step_y(b, 0u, P_X, P_Y, P_W, P_H, 15u, 40u, 200u);
+        } else if (phase == 2) {
+            paint_horizontal_step_y(a, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+            paint_horizontal_step_y(b, 0u, P_X, P_Y, P_W, P_H, 16u, 40u, 200u);
+        } else {
+            paint_horizontal_step_y(a, 0u, P_X, P_Y, P_W, P_H, 15u, 40u, 200u);
+            paint_horizontal_step_y(b, 0u, P_X, P_Y, P_W, P_H, 15u, 40u, 200u);
+        }
+        paint_primary_false_color(a, 0u, P_X, P_Y, P_W, P_H, 20, 15);
+        manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+        add_standard_rois(&m);
+        CHECK(run_eval(a, b, &m, &res, &err) == ISP_EVAL_OK);
+        fc = find_metric(&res, "primary_false_color");
+        frac = find_metric(&res, "primary_edge_sample_fraction");
+        CHECK(fc != NULL && fc->valid);
+        CHECK_NEAR(fc->a_value, 25.0, 1e-9);
+        CHECK_NEAR(fc->b_value, 0.0, 1e-9);
+        CHECK(frac != NULL && frac->valid);
+        CHECK_NEAR(frac->a_value, expected_frac, 1e-12);
+        CHECK(res.verdict == ISP_EVAL_VERDICT_IMPROVED);
+        CHECK(res.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    }
+    mem_free(a);
+    mem_free(b);
+    return 0;
+}
+
+static int test_frame_edge_roi_memory_safety(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0x11u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0x22u);
+    mem_source *ap = mem_create_nv12(STD_W, STD_H, 1u, 1u, 72u, 68u, ISP_EVAL_RANGE_FULL, 0xFFu);
+    mem_source *bp = mem_create_nv12(STD_W, STD_H, 1u, 1u, 76u, 70u, ISP_EVAL_RANGE_FULL, 0x00u);
+    mem_source *a2 = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b2 = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *ap2 = mem_create_nv12(STD_W, STD_H, 1u, 1u, 72u, 68u, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *bp2 = mem_create_nv12(STD_W, STD_H, 1u, 1u, 76u, 70u, ISP_EVAL_RANGE_FULL, 0xFFu);
+    isp_eval_manifest m;
+    isp_eval_module_result res_compact;
+    isp_eval_module_result res_padded;
+    isp_eval_module_result res_flat_compact;
+    isp_eval_module_result res_flat_padded;
+    isp_eval_error err;
+    size_t i;
+
+    CHECK(a != NULL && b != NULL && ap != NULL && bp != NULL);
+    CHECK(a2 != NULL && b2 != NULL && ap2 != NULL && bp2 != NULL);
+
+    /* Flat primary touching right/bottom frame edges: high-contrast padding must NOT create edge evidence. */
+    fill_y_all(a, 0u, 120u);
+    fill_uv_all(a, 0u, 128u, 128u);
+    fill_y_all(b, 0u, 120u);
+    fill_uv_all(b, 0u, 128u, 128u);
+    fill_y_all(ap, 0u, 120u);
+    fill_uv_all(ap, 0u, 128u, 128u);
+    fill_y_all(bp, 0u, 120u);
+    fill_uv_all(bp, 0u, 128u, 128u);
+    paint_color_detail_rect(a, 0u, 0u, 0u, 24u, 48u);
+    paint_color_detail_rect(b, 0u, 0u, 0u, 24u, 48u);
+    paint_color_detail_rect(ap, 0u, 0u, 0u, 24u, 48u);
+    paint_color_detail_rect(bp, 0u, 0u, 0u, 24u, 48u);
+    fill_y_rect(a, 0u, 32u, 16u, 32u, 32u, 120u);
+    fill_y_rect(b, 0u, 32u, 16u, 32u, 32u, 120u);
+    fill_y_rect(ap, 0u, 32u, 16u, 32u, 32u, 120u);
+    fill_y_rect(bp, 0u, 32u, 16u, 32u, 32u, 120u);
+    paint_primary_false_color(a, 0u, 32u, 16u, 32u, 32u, 20, 15);
+    paint_primary_false_color(ap, 0u, 32u, 16u, 32u, 32u, 20, 15);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    CHECK(add_roi(&m, "neutral_edges", 32u, 16u, 32u, 32u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+    CHECK(add_roi(&m, "color_detail", 0u, 0u, 24u, 48u, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+    CHECK(run_eval(a, b, &m, &res_flat_compact, &err) == ISP_EVAL_OK);
+    CHECK(run_eval(ap, bp, &m, &res_flat_padded, &err) == ISP_EVAL_OK);
+    CHECK(res_flat_compact.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+    CHECK(res_flat_padded.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+    CHECK(strcmp(res_flat_compact.verdict_reason, "scene_not_triggered:insufficient_neutral_edges") == 0);
+    CHECK(strcmp(res_flat_padded.verdict_reason, "scene_not_triggered:insufficient_neutral_edges") == 0);
+    CHECK(all_metrics_invalid_with(&res_flat_compact, "scene_not_triggered:insufficient_neutral_edges"));
+    CHECK(all_metrics_invalid_with(&res_flat_padded, "scene_not_triggered:insufficient_neutral_edges"));
+
+    /* 2x2 mesh in primary touching right/bottom frame edges: compact vs padded metrics identical. */
+    fill_y_all(a2, 0u, 120u);
+    fill_uv_all(a2, 0u, 128u, 128u);
+    fill_y_all(b2, 0u, 120u);
+    fill_uv_all(b2, 0u, 128u, 128u);
+    fill_y_all(ap2, 0u, 120u);
+    fill_uv_all(ap2, 0u, 128u, 128u);
+    fill_y_all(bp2, 0u, 120u);
+    fill_uv_all(bp2, 0u, 128u, 128u);
+    paint_color_detail_rect(a2, 0u, 0u, 0u, 24u, 48u);
+    paint_color_detail_rect(b2, 0u, 0u, 0u, 24u, 48u);
+    paint_color_detail_rect(ap2, 0u, 0u, 0u, 24u, 48u);
+    paint_color_detail_rect(bp2, 0u, 0u, 0u, 24u, 48u);
+    paint_mesh_2x2_y(a2, 0u, 32u, 16u, 32u, 32u, 0u, 0u, 40u, 192u);
+    paint_mesh_2x2_y(b2, 0u, 32u, 16u, 32u, 32u, 0u, 0u, 40u, 192u);
+    paint_mesh_2x2_y(ap2, 0u, 32u, 16u, 32u, 32u, 0u, 0u, 40u, 192u);
+    paint_mesh_2x2_y(bp2, 0u, 32u, 16u, 32u, 32u, 0u, 0u, 40u, 192u);
+    paint_primary_false_color(a2, 0u, 32u, 16u, 32u, 32u, 20, 15);
+    paint_primary_false_color(ap2, 0u, 32u, 16u, 32u, 32u, 20, 15);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    CHECK(add_roi(&m, "neutral_edges", 32u, 16u, 32u, 32u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+    CHECK(add_roi(&m, "color_detail", 0u, 0u, 24u, 48u, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+    CHECK(run_eval(a2, b2, &m, &res_compact, &err) == ISP_EVAL_OK);
+    CHECK(run_eval(ap2, bp2, &m, &res_padded, &err) == ISP_EVAL_OK);
+    CHECK(res_compact.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res_padded.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res_compact.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    CHECK(res_padded.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    CHECK(res_compact.metric_count == res_padded.metric_count);
+    for (i = 0u; i < res_compact.metric_count; ++i) {
+        const isp_eval_metric_result *mc = &res_compact.metrics[i];
+        const isp_eval_metric_result *mp = &res_padded.metrics[i];
+        CHECK(strcmp(mc->id, mp->id) == 0);
+        CHECK(mc->valid == mp->valid);
+        if (mc->valid) {
+            CHECK_NEAR(mc->a_value, mp->a_value, 1e-12);
+            CHECK_NEAR(mc->b_value, mp->b_value, 1e-12);
+        }
+    }
+    mem_free(a);
+    mem_free(b);
+    mem_free(ap);
+    mem_free(bp);
+    mem_free(a2);
+    mem_free(b2);
+    mem_free(ap2);
+    mem_free(bp2);
+    return 0;
+}
+
 static int test_evidence_insufficient(void)
 {
     mem_source *a;
@@ -1721,6 +1966,15 @@ int main(void)
         return 1;
     }
     if (test_primary_luma_blur_counterexample() != 0) {
+        return 1;
+    }
+    if (test_sample_geometry_roi_positions() != 0) {
+        return 1;
+    }
+    if (test_odd_even_edge_phases() != 0) {
+        return 1;
+    }
+    if (test_frame_edge_roi_memory_safety() != 0) {
         return 1;
     }
     if (test_evidence_insufficient() != 0) {

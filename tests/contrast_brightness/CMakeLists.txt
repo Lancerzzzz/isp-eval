@@ -1,0 +1,12 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_contrast_brightness test_contrast_brightness.c)
+target_link_libraries(isp_eval_test_contrast_brightness PRIVATE isp_eval_contrast_brightness isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_contrast_brightness)
+
+add_test(NAME contrast_brightness.positive COMMAND isp_eval_test_contrast_brightness positive)
+add_test(NAME contrast_brightness.reference COMMAND isp_eval_test_contrast_brightness reference)
+add_test(NAME contrast_brightness.stride COMMAND isp_eval_test_contrast_brightness stride)
+add_test(NAME contrast_brightness.abnormal COMMAND isp_eval_test_contrast_brightness abnormal)

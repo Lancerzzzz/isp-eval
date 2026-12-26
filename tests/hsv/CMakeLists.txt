@@ -1,0 +1,15 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_hsv_color test_hsv_color.c)
+target_include_directories(isp_eval_test_hsv_color PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../src/hsv")
+target_link_libraries(isp_eval_test_hsv_color PRIVATE isp_eval_hsv isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_hsv_color)
+add_test(NAME hsv.color_math COMMAND isp_eval_test_hsv_color)
+
+add_executable(isp_eval_test_hsv_eval test_hsv_eval.c)
+target_include_directories(isp_eval_test_hsv_eval PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../src/hsv")
+target_link_libraries(isp_eval_test_hsv_eval PRIVATE isp_eval_hsv isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_hsv_eval)
+add_test(NAME hsv.evaluation COMMAND isp_eval_test_hsv_eval)

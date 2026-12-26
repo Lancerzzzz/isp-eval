@@ -65,6 +65,15 @@ if(NOT DEFINED ISP_EVAL_MODULE_STREAMS)
         crosstalk
         false_color
         pfc
+        color_to_gray
+        hsv
+        saturation
+        contrast_brightness
+        gamma
+        adaptive_gamma
+        color_transform
+        dehaze
+        temperature_compensation
     )
 endif()
 foreach(module_stream IN LISTS ISP_EVAL_MODULE_STREAMS)

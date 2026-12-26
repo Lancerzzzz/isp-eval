@@ -1378,6 +1378,113 @@ static int test_no_edges_and_threshold_boundary(void)
     return 0;
 }
 
+static int test_frame_edge_roi_memory_safety(void)
+{
+    mem_source *a = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0x11u);
+    mem_source *b = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0x22u);
+    mem_source *ap = mem_create_nv12(STD_W, STD_H, 1u, 1u, 72u, 68u, ISP_EVAL_RANGE_FULL, 0xFFu);
+    mem_source *bp = mem_create_nv12(STD_W, STD_H, 1u, 1u, 76u, 70u, ISP_EVAL_RANGE_FULL, 0x00u);
+    mem_source *a2 = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *b2 = mem_create_nv12(STD_W, STD_H, 1u, 1u, STD_W, STD_W, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *ap2 = mem_create_nv12(STD_W, STD_H, 1u, 1u, 72u, 68u, ISP_EVAL_RANGE_FULL, 0xA5u);
+    mem_source *bp2 = mem_create_nv12(STD_W, STD_H, 1u, 1u, 76u, 70u, ISP_EVAL_RANGE_FULL, 0xFFu);
+    isp_eval_manifest m;
+    isp_eval_module_result res_compact;
+    isp_eval_module_result res_padded;
+    isp_eval_module_result res_flat_compact;
+    isp_eval_module_result res_flat_padded;
+    isp_eval_error err;
+    const isp_eval_metric_result *fringe;
+    const isp_eval_metric_result *frac;
+    size_t i;
+
+    CHECK(a != NULL && b != NULL && ap != NULL && bp != NULL);
+    CHECK(a2 != NULL && b2 != NULL && ap2 != NULL && bp2 != NULL);
+
+    /* Flat primary touching right/bottom frame edges: high-contrast padding must NOT create edge evidence. */
+    fill_y_all(a, 0u, 120u);
+    fill_uv_all(a, 0u, 128u, 128u);
+    fill_y_all(b, 0u, 120u);
+    fill_uv_all(b, 0u, 128u, 128u);
+    fill_y_all(ap, 0u, 120u);
+    fill_uv_all(ap, 0u, 128u, 128u);
+    fill_y_all(bp, 0u, 120u);
+    fill_uv_all(bp, 0u, 128u, 128u);
+    paint_purple_object_rect(a, 0u, 0u, 0u, 24u, 48u);
+    paint_purple_object_rect(b, 0u, 0u, 0u, 24u, 48u);
+    paint_purple_object_rect(ap, 0u, 0u, 0u, 24u, 48u);
+    paint_purple_object_rect(bp, 0u, 0u, 0u, 24u, 48u);
+    fill_uv_rect(a, 0u, 16u, 8u, 16u, 16u, 150u, 164u);
+    fill_uv_rect(ap, 0u, 16u, 8u, 16u, 16u, 150u, 164u);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    CHECK(add_roi(&m, "fringe", 32u, 16u, 32u, 32u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+    CHECK(add_roi(&m, "purple", 0u, 0u, 24u, 48u, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+    CHECK(run_eval(a, b, &m, &res_flat_compact, &err) == ISP_EVAL_OK);
+    CHECK(run_eval(ap, bp, &m, &res_flat_padded, &err) == ISP_EVAL_OK);
+    CHECK(res_flat_compact.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+    CHECK(res_flat_padded.verdict == ISP_EVAL_VERDICT_UNVERIFIED);
+    CHECK(strcmp(res_flat_compact.verdict_reason, "scene_not_triggered:insufficient_edge_samples") == 0);
+    CHECK(strcmp(res_flat_padded.verdict_reason, "scene_not_triggered:insufficient_edge_samples") == 0);
+    CHECK(all_metrics_invalid_with(&res_flat_compact, "scene_not_triggered:insufficient_edge_samples"));
+    CHECK(all_metrics_invalid_with(&res_flat_padded, "scene_not_triggered:insufficient_edge_samples"));
+
+    /* Edge inside primary touching right/bottom frame edges: compact vs padded metrics identical. */
+    fill_y_all(a2, 0u, 120u);
+    fill_uv_all(a2, 0u, 128u, 128u);
+    fill_y_all(b2, 0u, 120u);
+    fill_uv_all(b2, 0u, 128u, 128u);
+    fill_y_all(ap2, 0u, 120u);
+    fill_uv_all(ap2, 0u, 128u, 128u);
+    fill_y_all(bp2, 0u, 120u);
+    fill_uv_all(bp2, 0u, 128u, 128u);
+    paint_purple_object_rect(a2, 0u, 0u, 0u, 24u, 48u);
+    paint_purple_object_rect(b2, 0u, 0u, 0u, 24u, 48u);
+    paint_purple_object_rect(ap2, 0u, 0u, 0u, 24u, 48u);
+    paint_purple_object_rect(bp2, 0u, 0u, 0u, 24u, 48u);
+    paint_vertical_step_y(a2, 0u, 32u, 16u, 32u, 32u, 48u, 32u, 224u);
+    paint_vertical_step_y(b2, 0u, 32u, 16u, 32u, 32u, 48u, 32u, 224u);
+    paint_vertical_step_y(ap2, 0u, 32u, 16u, 32u, 32u, 48u, 32u, 224u);
+    paint_vertical_step_y(bp2, 0u, 32u, 16u, 32u, 32u, 48u, 32u, 224u);
+    fill_uv_rect(a2, 0u, 16u, 8u, 16u, 16u, 150u, 164u);
+    fill_uv_rect(ap2, 0u, 16u, 8u, 16u, 16u, 150u, 164u);
+    manifest_setup(&m, STD_W, STD_H, 1u, 0u, 1u, 0u, ISP_EVAL_RANGE_FULL);
+    CHECK(add_roi(&m, "fringe", 32u, 16u, 32u, 32u, ISP_EVAL_ROI_PRIMARY) != (size_t)-1);
+    CHECK(add_roi(&m, "purple", 0u, 0u, 24u, 48u, ISP_EVAL_ROI_GUARD) != (size_t)-1);
+    CHECK(run_eval(a2, b2, &m, &res_compact, &err) == ISP_EVAL_OK);
+    CHECK(run_eval(ap2, bp2, &m, &res_padded, &err) == ISP_EVAL_OK);
+    fringe = find_metric(&res_compact, "primary_purple_fringe");
+    frac = find_metric(&res_compact, "primary_edge_sample_fraction");
+    CHECK(fringe != NULL && fringe->valid);
+    CHECK_NEAR(fringe->a_value, 58.0 / sqrt(2.0), 1e-9);
+    CHECK_NEAR(fringe->b_value, 0.0, 1e-9);
+    CHECK(frac != NULL && frac->valid);
+    CHECK_NEAR(frac->a_value, 0.25, 1e-12);
+    CHECK(res_compact.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res_padded.verdict == ISP_EVAL_VERDICT_IMPROVED);
+    CHECK(res_compact.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    CHECK(res_padded.side_effect_status == ISP_EVAL_SIDE_EFFECT_CLEAN);
+    CHECK(res_compact.metric_count == res_padded.metric_count);
+    for (i = 0u; i < res_compact.metric_count; ++i) {
+        const isp_eval_metric_result *mc = &res_compact.metrics[i];
+        const isp_eval_metric_result *mp = &res_padded.metrics[i];
+        CHECK(strcmp(mc->id, mp->id) == 0);
+        CHECK(mc->valid == mp->valid);
+        if (mc->valid) {
+            CHECK_NEAR(mc->a_value, mp->a_value, 1e-12);
+            CHECK_NEAR(mc->b_value, mp->b_value, 1e-12);
+        }
+    }
+    mem_free(a);
+    mem_free(b);
+    mem_free(ap);
+    mem_free(bp);
+    mem_free(a2);
+    mem_free(b2);
+    mem_free(ap2);
+    mem_free(bp2);
+    return 0;
+}
+
 static int test_evidence_insufficient(void)
 {
     mem_source *a;
@@ -1767,6 +1874,9 @@ int main(void)
         return 1;
     }
     if (test_no_edges_and_threshold_boundary() != 0) {
+        return 1;
+    }
+    if (test_frame_edge_roi_memory_safety() != 0) {
         return 1;
     }
     if (test_evidence_insufficient() != 0) {

@@ -92,7 +92,7 @@ UTF-8 文本，行结束 LF 或 CRLF；单行不超过 2048 字节。空行/仅�
 
 | 键 | 必填 | 取值与含义 |
 |---|---|---|
-| `module` | 是 | `3dnr` \| `hdr` \| `wdr` \| `alsc` \| `ccm` \| `demosaic` \| `luma_nr` \| `chroma_nr` \| `sharpness` \| `dpc` \| `despike` \| `obc` \| `lsc` \| `crosstalk` \| `false_color` \| `pfc` |
+| `module` | 是 | `3dnr` \| `hdr` \| `wdr` \| `alsc` \| `ccm` \| `demosaic` \| `luma_nr` \| `chroma_nr` \| `sharpness` \| `dpc` \| `despike` \| `obc` \| `lsc` \| `crosstalk` \| `false_color` \| `pfc` \| `color_to_gray` \| `hsv` \| `saturation` \| `contrast_brightness` \| `gamma` \| `adaptive_gamma` \| `color_transform` \| `dehaze` \| `temperature_compensation` |
 | `scene` | 是 | 非空 ≤63，场景名（可读字符串） |
 | `source_id` | 是 | 非空 ≤127，输入来源标识（数据集/样本/生成器及版本） |
 | `source_frames` | 是 | 非空 ≤127，源帧范围/索引引用（可追踪） |
@@ -136,6 +136,7 @@ UTF-8 文本，行结束 LF 或 CRLF；单行不超过 2048 字节。空行/仅�
   - `dark`、`bright`、`motion`、`texture`：`nv12` 或 `ppm`，`frames` 相应规则同上（`motion` 用 nv12 可多帧）。
 - 段不存在：`present=false, valid=false`，表示未提供。
 - 语义约定：`color_chart`=色卡 RGB 参考（W6）；`full_color`=全色参考（W7）；`dark`=暗/短曝参考帧；`bright`=亮/长曝参考帧；`motion`=运动段参考（残影/拖尾检查）；`texture`=纹理/细节参考。缺某参考只阻止依赖它的结论，不阻止别的指标；参考有效性必须由清单显式记录，不能靠猜。
+- v0.4 目标参考复用以上原有 kind（不新增字段/枚举/段名）：全帧目标模块复用 `ref.full_color`（PPM 单帧、与臂帧同宽高、作为目标输出参考图），色卡目标模块复用 `ref.color_chart`（PPM 单帧 + `chart_cols/rows/inset` 网格），`adaptive_gamma` 复用 `ref.dark` 与 `ref.bright`（均为 PPM 单帧目标参考），`temperature_compensation` 复用 `ref.full_color`（PPM 单帧目标参考）。v0.4 模块缺少任一必需参考/参考 `valid=no`/未打开/尺寸不符/目标退化时直接 `UNVERIFIED`，不得用 A/B 自身或空数据替代；旧模块对 refs 的语义与旧清单解析行为保持不变。
 
 ### 2.5 ROI 段 `[roi.<name>]`（至少一个）
 
@@ -289,6 +290,15 @@ role = primary
 | crosstalk（v0.3 接口 / `isp_eval_crosstalk`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域，不能认证 RAW 内部串扰校正 | ≥1 个 `primary`（高频格纹/串扰伪影目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真实纹理/细线保留区）测纹理抹除；缺 `guard` 则副作用 `UNMEASURED` |
 | false_color（v0.3 接口 / `isp_eval_false_color`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域，不能认证 RAW 内部去伪彩模块 | ≥1 个 `primary`（假彩/彩边目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真彩/细纹保留区）测真彩丢失；缺 `guard` 则副作用 `UNMEASURED` |
 | pfc（v0.3 接口 / `isp_eval_pfc`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域，不能认证 RAW 内部 PFC 阈值/相位 | ≥1 个 `primary`（紫边/高反差边缘目标区）与 ≥1 个 `guard` | 无（不要求 `ref.*`） | ≥1 个 `guard`（真实紫色物体/边缘保留区）测褪色与细节损失；缺 `guard` 则副作用 `UNMEASURED` |
+| color_to_gray（v0.4 / `isp_eval_color_to_gray`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域 | 必须有名为 `color_bars` 的 `primary` 与名为 `gray_steps` 的 `guard` | 必须有 `valid=yes` 的 `ref.full_color`（PPM 单帧目标中性灰输出参考，同宽高） | 以目标参考衡量去色后中性/灰阶误差，禁止把盲目去色/压暗当改善；guard 查灰阶保留/裁切/偏色；缺 target 直接 `UNVERIFIED` |
+| hsv（v0.4 / `isp_eval_hsv`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域 | 必须有名为 `color_chart` 的 `primary` 与名为 `neutral_guard` 的 `guard` | 必须有 `valid=yes` 的 `ref.color_chart`（PPM 单帧目标色卡 + 网格/内缩） | 在各色块上按目标色卡比较 H/S/V 距离（色相环形），盲调色相/饱和度不算改善；guard 查中性块/裁切/串色 |
+| saturation（v0.4 / `isp_eval_saturation`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域 | 必须有名为 `color_patches` 的 `primary` 与名为 `neutral_guard` 的 `guard` | 必须有 `valid=yes` 的 `ref.color_chart`（PPM 单帧目标色卡 + 网格/内缩，定义各色块目标饱和度） | 目标彩度距离下降才算改善，单纯提高饱和度/过饱和不算；guard 查中性灰/肤色/增益裁切 |
+| contrast_brightness（v0.4 / `isp_eval_contrast_brightness`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域 | 必须有名为 `tone_steps` 的 `primary` 与名为 `detail_guard` 的 `guard` | 必须有 `valid=yes` 的 `ref.full_color`（PPM 单帧目标对比度/亮度/明度映射参考，同宽高） | 按目标灰阶映射比较亮度/对比度/明度误差，盲目提亮/拉对比不算改善；guard 查裁切/细节/色偏 |
+| gamma（v0.4 / `isp_eval_gamma`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域 | 必须有名为 `gray_ramp` 的 `primary` 与名为 `color_guard` 的 `guard` | 必须有 `valid=yes` 的 `ref.full_color`（PPM 单帧目标 Gamma 映射参考，同宽高） | 以目标曲线/码值误差衡量 Gamma 符合度；guard 查断层/色偏/黑白裁切；缺有效斜坡目标 `UNVERIFIED` |
+| adaptive_gamma（v0.4 / `isp_eval_adaptive_gamma`） | NV12 时序 `frame_count>=2`（`warmup_frames` 允许），场景明暗状态变化；仅输出域离线时序 | 必须有名为 `scene_target` 的 `primary` 与名为 `flicker_guard` 的 `guard` | 必须同时有 `valid=yes` 的 `ref.dark` 与 `ref.bright`（均 PPM 单帧目标参考，同宽高，非退化且可区分） | 按像素亮度状态匹配暗/亮目标参考，B 更接近目标且不产生额外抽动/闪烁；单帧、缺任一目标或场景未触发→`UNVERIFIED`；不做设备闭环 |
+| color_transform（v0.4 / `isp_eval_color_transform`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域 | 必须有名为 `color_bars` 的 `primary` 与名为 `range_guard` 的 `guard` | 必须有 `valid=yes` 的 `ref.full_color`（PPM 单帧目标 RGB8 输出参考，同宽高） | 对照目标输出检查 R2Y/COLORTRANS 矩阵、UV 顺序、范围、黑白位码值误差；guard 查 range/黑白位/中性偏色 |
+| dehaze（v0.4 / `isp_eval_dehaze`） | NV12 单帧（`frame_count=1, warmup_frames=0`）；仅输出域 | 必须有名为 `haze_region` 的 `primary` 与名为 `detail_guard` 的 `guard` | 必须有 `valid=yes` 的 `ref.full_color`（PPM 单帧无雾目标参考，同宽高） | 对照无雾目标参考衡量对比/层次/颜色误差下降；盲目提对比/饱和/提亮不算改善；guard 查光晕/过增强/裁切/噪声 |
+| temperature_compensation（v0.4 / `isp_eval_temperature_compensation`） | NV12 时序 `frame_count>=2`（冷→热顺序，`warmup_frames` 允许），源帧序/曝光组仅作追溯文本；仅输出域离线时序 | 必须有名为 `scene_target` 的 `primary` 与名为 `color_guard` 的 `guard` | 必须有 `valid=yes` 的 `ref.full_color`（PPM 单帧稳定目标参考，同宽高） | 比较冷/热帧间漂移与对目标参考误差是否缩小；不得把温度码当摄氏度或声称设备闭环；缺可测漂移/目标→`UNVERIFIED` |
 
 公共约束：
 
@@ -300,6 +310,7 @@ role = primary
 - 首版单帧模块（HDR/WDR/ALSC/CCM/Demosaic）最低支持 `frame_count=1, warmup_frames=0`；若收到多帧且未实现可返回 `UNVERIFIED`（原因说明）。“场景未触发”由模块在原因文本中说明（如 `scene_not_triggered`），结论类别仍只使用五类。
 - 下一批五模块（`luma_nr`/`chroma_nr`/`sharpness`/`dpc`/`despike`）只使用既有 `primary`/`guard` 两类 ROI，不新增清单字段、参考类型或报告字段；最低支持单帧 NV12，缺 `guard` 时副作用为 `UNMEASURED`（不得写 `clean`，目标改善最终由 `finalize` 判 `UNVERIFIED`）。非 NV12、不支持的多帧、缺有效 ROI/开关未确认/A-B 不匹配或无法得到有限有效指标时必须明确 `UNVERIFIED`+原因；不得使用空实现、占位常数、复制帧或硬编码成功。
 - v0.3 五模块（`obc`/`lsc`/`crosstalk`/`false_color`/`pfc`）同样只使用 schema 1 单帧 NV12 的 `primary`/`guard` 两类 ROI，不新增清单字段、参考类型或报告字段；**功能仅限输出域（输出帧可观测现象），不能认证 RAW 内部处理/寄存器/标定**。未提供的模块库必须在构建/CLI 中保持缺失与明确的不可用错误（退出 3、不写报告），不得把未提供模块当成功，不得使用空实现或占位结果；收到多帧/非 NV12/缺有效 ROI/开关未确认/A-B 不匹配时明确 `UNVERIFIED`+原因。
+- v0.4 九模块（`color_to_gray`/`hsv`/`saturation`/`contrast_brightness`/`gamma`/`adaptive_gamma`/`color_transform`/`dehaze`/`temperature_compensation`）保持 `ISP_EVAL_CONTRACT_VERSION = 1` 与清单 schema `1` 不变，不新增清单键、参考 kind、ROI role 或报告字段；必需目标参考复用既有 `ref.full_color`/`ref.color_chart`/`ref.dark`/`ref.bright` 字段，缺失/无效/退化目标及缺 ROI/格式不符/证据不足一律 `UNVERIFIED`+原因，不得默认通过、伪造成功或盲调增强算改善；旧清单与旧模块行为不变。九模块实现、27 例渲染样本与独立 QA 已合入，接口、清单与旧模块行为保持不变。
 
 CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂帧的 `chart` ROI 各自按 `chart_cols × chart_rows` 网格划分，格子边界 `x0 = col*W/cols`、`x1 = (col+1)*W/cols`（`y` 同理）；每格采样框为 `[x0+inset, x1-inset) × [y0+inset, y1-inset)`；块值取采样框内 RGB 均值；参考与输出对应格子比较（ΔE00 等定义由 W6 文档冻结，缺可靠色卡参考时不得宣称绝对色准）。
 
@@ -338,7 +349,7 @@ CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂
 
 头文件（W1 独占，所有路只读 include，不改签名/结构体/枚举）：
 
-- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.3.0"`。
+- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.4.0"`。
 - `types.h`：所有枚举/常量/`isp_eval_roi`/`isp_eval_frame_view`/`isp_eval_source_info`/`isp_eval_source_spec`/`isp_eval_ref_spec`/`isp_eval_manifest`；枚举 token 与 `from_name` 解析函数（W2/报告共用，保证 token 唯一来源）。
 - `error.h`：`isp_eval_status`、`isp_eval_error`、`isp_eval_status_name`、`isp_eval_error_clear/set`。
 - `frame.h`：`isp_eval_frame_validate`、`isp_eval_frame_to_rgb8`、`isp_eval_frame_get_rgb8`。
@@ -354,6 +365,7 @@ CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂
   - `isp_eval_eval_demosaic`（W7）
   - v0.2 兼容追加（接口已冻结，库由各自目录提供）：`isp_eval_eval_luma_nr`、`isp_eval_eval_chroma_nr`、`isp_eval_eval_sharpness`、`isp_eval_eval_dpc`、`isp_eval_eval_despike`（签名与上面完全相同，分别对应 `ISP_EVAL_MODULE_LUMA_NR` 等枚举值）
   - v0.3 兼容追加（接口已冻结并已合入各目录实现；若可选目录缺失时 CLI 仍诚实报不可用）：`isp_eval_eval_obc`、`isp_eval_eval_lsc`、`isp_eval_eval_crosstalk`、`isp_eval_eval_false_color`、`isp_eval_eval_pfc`（签名与上面完全相同，分别对应 `ISP_EVAL_MODULE_OBC` 等枚举值 12–16）
+  - v0.4 兼容追加（接口已冻结并已合入各目录实现；若可选目录缺失时 CLI 仍诚实报不可用）：`isp_eval_eval_color_to_gray`、`isp_eval_eval_hsv`、`isp_eval_eval_saturation`、`isp_eval_eval_contrast_brightness`、`isp_eval_eval_gamma`、`isp_eval_eval_adaptive_gamma`、`isp_eval_eval_color_transform`、`isp_eval_eval_dehaze`、`isp_eval_eval_temperature_compensation`（签名与上面完全相同，对应 `ISP_EVAL_MODULE_COLOR_TO_GRAY` 等枚举值 17–25）
 - `report.h`：`isp_eval_report_options`（`output_dir`、`crop_frame_offset`）、`isp_eval_report_write(manifest, result, options, evaluator_version, err)`（W8 实现）。
 
 `pair_reader_open` 统一校验并拒绝：缺 manifest/arm 源、`switch_confirmed=no`、源信息不合法、A/B 格式/宽高/帧数/range/matrix 不一致、`frame_count=0`、`warmup_frames>start_frame`、序列越界、无 ROI、ROI 越界、无 `primary` ROI；错误信息用 `ab_mismatch:`、`sequence_out_of_range:`、`invalid_roi:`、`switch_not_confirmed`、`missing_primary_roi` 等前缀。求值器把这些失败转成 `UNVERIFIED`（把 `err.message` 写入原因），不返回通过。
@@ -447,17 +459,20 @@ module,metric_id,label,role,direction,unit,a_value,b_value,delta,valid,invalid_r
 src/core  src/io
 src/3dnr  src/hdrwdr  src/alsc  src/ccm  src/demosaic  src/luma_nr  src/chroma_nr  src/sharpness  src/dpc  src/despike
 src/obc  src/lsc  src/crosstalk  src/false_color  src/pfc
+src/color_to_gray  src/hsv  src/saturation  src/contrast_brightness  src/gamma  src/adaptive_gamma  src/color_transform  src/dehaze  src/temperature_compensation
 src/report  src/cli
 tools/synth
 tools/synth_detail
 tools/synth_optics
+tools/synth_render
 tests/contract  tests/cli  tests/io
 tests/3dnr  tests/hdrwdr  tests/alsc  tests/ccm  tests/demosaic  tests/luma_nr  tests/chroma_nr  tests/sharpness  tests/dpc  tests/despike
 tests/obc  tests/lsc  tests/crosstalk  tests/false_color  tests/pfc
-tests/report  tests/synth  tests/synth_detail  tests/synth_optics  tests/qa  tests/qa_optics
+tests/color_to_gray  tests/hsv  tests/saturation  tests/contrast_brightness  tests/gamma  tests/adaptive_gamma  tests/color_transform  tests/dehaze  tests/temperature_compensation
+tests/report  tests/synth  tests/synth_detail  tests/synth_optics  tests/synth_render  tests/qa  tests/qa_optics  tests/qa_render
 ```
 
-模块目录列表由顶层单一 `ISP_EVAL_MODULE_STREAMS` 表驱动；`tools/synth_detail`、`tests/synth_detail` 是 v0.2 新样本工具的独立可选目录；`tools/synth_optics`、`tests/synth_optics`、`tests/qa_optics` 是 v0.3 独立可选目录（含 `CMakeLists.txt` 才纳入，现已合入 16 例样本与 QA optics 验收）。仅当目录内已有 `CMakeLists.txt` 才 `add_subdirectory`，所以可选模块/工具/QA 目录缺失时不会破坏已有模块和公共测试。`src/cli/CMakeLists.txt` 复用同一张表逐个检测 `isp_eval_<id>` 目标，找不到时定义 `ISP_EVAL_CLI_HAVE_<ID>=0` 并走诚实的不可用错误分支（不写报告、不影响其他模块）。
+模块目录列表由顶层单一 `ISP_EVAL_MODULE_STREAMS` 表驱动；`tools/synth_detail`、`tests/synth_detail` 是 v0.2 新样本工具的独立可选目录；`tools/synth_optics`、`tests/synth_optics`、`tests/qa_optics` 是 v0.3 独立可选目录（含 `CMakeLists.txt` 才纳入，现已合入 16 例样本与 QA optics 验收）；`tools/synth_render`、`tests/synth_render`、`tests/qa_render` 是 v0.4 独立可选目录（含 `CMakeLists.txt` 才纳入，现已合入 27 例渲染样本与 QA render 验收）。仅当目录内已有 `CMakeLists.txt` 才 `add_subdirectory`，所以可选模块/工具/QA 目录缺失时不会破坏已有模块和公共测试。`src/cli/CMakeLists.txt` 复用同一张表逐个检测 `isp_eval_<id>` 目标，找不到时定义 `ISP_EVAL_CLI_HAVE_<ID>=0` 并走诚实的不可用错误分支（不写报告、不影响其他模块）。
 
 - 编译告警：顶层提供 `isp_eval_enable_warnings(<target>)`（GCC/Clang `-Wall -Wextra -Wpedantic`，MSVC `/W4`）；所有库/可执行目标都应调用，保持零告警。
 - include 路径由 `isp_eval_core` 以 `PUBLIC` 方式暴露 `${PROJECT_SOURCE_DIR}/include`；目标链接 `isp_eval_core` 即可 `#include "isp_eval/isp_eval.h"`。
@@ -487,6 +502,15 @@ tests/report  tests/synth  tests/synth_detail  tests/synth_optics  tests/qa  tes
 | `isp_eval_crosstalk` | STATIC（v0.3，可选） | v0.3 `crosstalk` | `isp_eval_eval_crosstalk` |
 | `isp_eval_false_color` | STATIC（v0.3，可选） | v0.3 `false_color` | `isp_eval_eval_false_color` |
 | `isp_eval_pfc` | STATIC（v0.3，可选） | v0.3 `pfc` | `isp_eval_eval_pfc` |
+| `isp_eval_color_to_gray` | STATIC（v0.4，可选） | v0.4 `color_to_gray` | `isp_eval_eval_color_to_gray`；缺失时 CLI 诚实报不可用 |
+| `isp_eval_hsv` | STATIC（v0.4，可选） | v0.4 `hsv` | `isp_eval_eval_hsv` |
+| `isp_eval_saturation` | STATIC（v0.4，可选） | v0.4 `saturation` | `isp_eval_eval_saturation` |
+| `isp_eval_contrast_brightness` | STATIC（v0.4，可选） | v0.4 `contrast_brightness` | `isp_eval_eval_contrast_brightness` |
+| `isp_eval_gamma` | STATIC（v0.4，可选） | v0.4 `gamma` | `isp_eval_eval_gamma` |
+| `isp_eval_adaptive_gamma` | STATIC（v0.4，可选） | v0.4 `adaptive_gamma` | `isp_eval_eval_adaptive_gamma` |
+| `isp_eval_color_transform` | STATIC（v0.4，可选） | v0.4 `color_transform` | `isp_eval_eval_color_transform` |
+| `isp_eval_dehaze` | STATIC（v0.4，可选） | v0.4 `dehaze` | `isp_eval_eval_dehaze` |
+| `isp_eval_temperature_compensation` | STATIC（v0.4，可选） | v0.4 `temperature_compensation` | `isp_eval_eval_temperature_compensation` |
 | `isp_eval` | EXECUTABLE | W1（后续） | CLI（见 §8） |
 | 各测试可执行 | EXECUTABLE | 各自路 | 命名建议 `isp_eval_test_<stream>_<topic>`；CTest 名加前缀 `contract.`/`io.`/`3dnr.`/`hdrwdr.`/`alsc.`/`ccm.`/`demosaic.`/`report.`/`synth.`/`qa.` |
 
@@ -525,6 +549,16 @@ tests/report  tests/synth  tests/synth_detail  tests/synth_optics  tests/qa  tes
 | v0.3 `false_color` | `src/false_color/**`、`tests/false_color/**`、`docs/false_color.md` | 同上（`false_color` 表项） |
 | v0.3 `pfc` | `src/pfc/**`、`tests/pfc/**`、`docs/pfc.md` | 同上（`pfc` 表项） |
 | v0.3 光学样本/QA | `tools/synth_optics/**`、`tests/synth_optics/**`、`tests/qa_optics/**` | 已合入 16 例光学样本、独立像素自检与 16 正常例 + 29 负例 QA 验收；目录仍按可选发现 |
+| v0.4 `color_to_gray` | `src/color_to_gray/**`、`tests/color_to_gray/**`、`docs/color_to_gray.md` | 公共头（`analysis.h`/`types.h`）、`docs/contract.md` §3、§12、`docs/next.md` |
+| v0.4 `hsv` | `src/hsv/**`、`tests/hsv/**`、`docs/hsv.md` | 同上（`hsv` 表项） |
+| v0.4 `saturation` | `src/saturation/**`、`tests/saturation/**`、`docs/saturation.md` | 同上（`saturation` 表项） |
+| v0.4 `contrast_brightness` | `src/contrast_brightness/**`、`tests/contrast_brightness/**`、`docs/contrast_brightness.md` | 同上（`contrast_brightness` 表项） |
+| v0.4 `gamma` | `src/gamma/**`、`tests/gamma/**`、`docs/gamma.md` | 同上（`gamma` 表项） |
+| v0.4 `adaptive_gamma` | `src/adaptive_gamma/**`、`tests/adaptive_gamma/**`、`docs/adaptive_gamma.md` | 同上（`adaptive_gamma` 表项） |
+| v0.4 `color_transform` | `src/color_transform/**`、`tests/color_transform/**`、`docs/color_transform.md` | 同上（`color_transform` 表项） |
+| v0.4 `dehaze` | `src/dehaze/**`、`tests/dehaze/**`、`docs/dehaze.md` | 同上（`dehaze` 表项） |
+| v0.4 `temperature_compensation` | `src/temperature_compensation/**`、`tests/temperature_compensation/**`、`docs/temperature_compensation.md` | 同上（`temperature_compensation` 表项） |
+| v0.4 render 样本/QA | `tools/synth_render/**`、`tests/synth_render/**`、`tests/qa_render/**` | 已合入 27 例目标参考样本、独立像素自检与 27 正常例 + 94 负例 QA 验收；目录按可选发现 |
 
 禁止：改公共头/顶层 CMake/docs/contract.md/README；改他人独占目录；向项目外写入；联网/下载/安装；创建远端/push。公共头已冻结，遇到确实缺接口，报告 W1 而不是各自扩展。
 
@@ -618,3 +652,44 @@ isp_eval_status isp_eval_eval_<id>(const isp_eval_eval_input *input,
 - **未提供模块不得当成功**：若 `isp_eval_<id>` 可选库缺失，顶层构建跳过对应目录，CLI 模块表中 `ISP_EVAL_CLI_HAVE_<ID>=0`，运行对应 manifest 必须明确报 `is not available in this build (missing module library)` 并退出 3、不写报告；不得静默成功、不得用空实现/占位数据/复制帧或硬编码改善。缺少有效信息、非 NV12、多帧、缺 ROI/开关未确认/A-B 不匹配均须明确 `UNVERIFIED`+原因。
 - **目录与目标发现**：顶层 `ISP_EVAL_MODULE_STREAMS` 已追加 `obc`/`lsc`/`crosstalk`/`false_color`/`pfc`（自动纳入存在的 `src/<id>`/`tests/<id>`），并可选发现 `tools/synth_optics`、`tests/synth_optics`、`tests/qa_optics`；这些目录现均已合入，目录缺失时仍安全跳过且不影响既有验收。
 - **公共层与 QA 验证**：`tests/contract/test_v03_contract.c`（`contract_v03_modules`）验证新增标识/枚举/映射与 schema 1 清单可解析；`tests/cli/test_cli_v03.c`（`cli.v03_modules`）验证未提供模块时 CLI 诚实失败且旧模块可用；`tests/synth_optics`（10 项）与 `tests/qa_optics`（16 正常例 + 29 负例运行）已合入，全量 **CTest 122/122 通过、0 skipped**，全部 50 个合成样本与 67 个负例（13 旧 QA + 25 detail + 29 optics）已实跑核对。
+
+---
+
+## 12. v0.4 兼容扩展接口与目标参考设计（9 个目标参考离线族）
+
+本批在 `ISP_EVAL_CONTRACT_VERSION = 1` 与清单 schema `1` 基础上追加 9 个离线族标识、枚举（17–25）、`isp_eval_eval_<id>` 原型、CLI/模块表、可选目录发现与接口测试；产品版本已随 v0.4.0 发布更新为 `0.4.0`，接口/schema 与旧清单/旧模块/旧版行为不变。九模块实现、27 例渲染样本、独立 QA 与共享目标参考独立性校验均已合入；若对应可选库缺失，CLI 仍明确报 `is not available in this build` 并退出 3、不写报告。所有模块仅评估输出域文件级 OFF/ON 现象与目标参考符合度，不能认证 RAW 内部处理、寄存器或标定。
+
+### 12.1 九项模块标识、函数、库与目标参考约定
+
+函数签名统一为 `isp_eval_status isp_eval_eval_<id>(const isp_eval_eval_input *input, isp_eval_module_result *out, isp_eval_error *err)`（与 `isp_eval_eval_3dnr` 一致）；库目标 `isp_eval_<id>`；独占路径 `src/<id>/**`、`tests/<id>/**`、`docs/<id>.md`。
+
+| 族 | 模块 token / 枚举值 | 函数 / 库 | 输入模式 | 必需 ROI（角色） | 必需目标参考（复用既有字段） | 真值与防误判约束 |
+|---|---|---|---|---|---|---|
+| I09 彩转灰 | `color_to_gray` / `ISP_EVAL_MODULE_COLOR_TO_GRAY` (17) | `isp_eval_eval_color_to_gray` / `isp_eval_color_to_gray` | NV12 单帧 `frame_count=1,warmup_frames=0` | `color_bars`（primary）、`gray_steps`（guard） | `ref.full_color`：PPM 单帧目标中性灰输出参考，与臂帧同宽高 | 以目标参考衡量去色后中性度与亮度/灰阶误差；盲目去色、压暗、丢层次不算改善；guard 查灰阶保留、裁切与偏色；缺/退化目标→`UNVERIFIED` |
+| I12 HSV | `hsv` / `ISP_EVAL_MODULE_HSV` (18) | `isp_eval_eval_hsv` / `isp_eval_hsv` | NV12 单帧 | `color_chart`（primary）、`neutral_guard`（guard） | `ref.color_chart`：PPM 单帧目标色卡 + `chart_cols/rows/inset` 网格定义目标 H/S/V | 在各色块与目标色卡比较 H（环形）/S/V 距离；盲调色相或饱和度不算改善；guard 查中性块、裁切、串色；缺失效目标→`UNVERIFIED` |
+| I13 饱和度 | `saturation` / `ISP_EVAL_MODULE_SATURATION` (19) | `isp_eval_eval_saturation` / `isp_eval_saturation` | NV12 单帧 | `color_patches`（primary）、`neutral_guard`（guard） | `ref.color_chart`：PPM 单帧目标色卡 + 网格/内缩定义各色块目标饱和度 | 以接近目标饱和度/彩度距离为改善；单纯升高饱和度、过饱和或整体加浓不算改善；guard 查中性灰/肤色、裁切与串色 |
+| I14 对比度/亮度/明度 | `contrast_brightness` / `ISP_EVAL_MODULE_CONTRAST_BRIGHTNESS` (20) | `isp_eval_eval_contrast_brightness` / `isp_eval_contrast_brightness` | NV12 单帧 | `tone_steps`（primary）、`detail_guard`（guard） | `ref.full_color`：PPM 单帧目标亮度/对比度/明度映射参考，同宽高 | 对照目标灰阶映射比较亮度/对比度/明度误差；盲目提亮、拉对比不算改善；guard 查高光/暗部裁切、细节损失与色偏 |
+| I15 RGB/YUV Gamma | `gamma` / `ISP_EVAL_MODULE_GAMMA` (21) | `isp_eval_eval_gamma` / `isp_eval_gamma` | NV12 单帧 | `gray_ramp`（primary）、`color_guard`（guard） | `ref.full_color`：PPM 单帧目标 Gamma 响应/码值参考，同宽高 | 以目标灰阶坡道误差下降衡量 Gamma 符合度；不得以提亮或加对比代替目标曲线；guard 查断层、色偏与黑白裁切 |
+| I16 自适应 Gamma | `adaptive_gamma` / `ISP_EVAL_MODULE_ADAPTIVE_GAMMA` (22) | `isp_eval_eval_adaptive_gamma` / `isp_eval_adaptive_gamma` | **NV12 时序** `frame_count>=2`（`warmup_frames` 允许），需场景明暗状态变化 | `scene_target`（primary）、`flicker_guard`（guard） | **同时必需** `ref.dark` 与 `ref.bright`：PPM 单帧暗/亮状态目标输出参考，均同宽高、非退化且可区分 | 按像素 luma 状态匹配对应目标参考；B 更接近目标且不新增抽动/闪烁/过冲才算改善；单帧、缺任一目标或场景未触发→`UNVERIFIED`；不做设备闭环 |
+| I17 R2Y/COLORTRANS | `color_transform` / `ISP_EVAL_MODULE_COLOR_TRANSFORM` (23) | `isp_eval_eval_color_transform` / `isp_eval_color_transform` | NV12 单帧 | `color_bars`（primary）、`range_guard`（guard） | `ref.full_color`：PPM 单帧目标 RGB8 转换输出参考，同宽高 | 对照目标检查 R2Y/矩阵/UV 顺序/range/黑白位码值误差；guard 查范围、黑白位、中性偏色；缺目标→`UNVERIFIED` |
+| I25 去雾 | `dehaze` / `ISP_EVAL_MODULE_DEHAZE` (24) | `isp_eval_eval_dehaze` / `isp_eval_dehaze` | NV12 单帧 | `haze_region`（primary）、`detail_guard`（guard） | `ref.full_color`：PPM 单帧无雾目标参考，同宽高 | 对照无雾目标衡量对比/层次/颜色误差下降，并查光晕、过增强、噪声、裁切；盲目提对比/饱和/提亮不算改善；缺目标→`UNVERIFIED` |
+| I26 温度补偿 | `temperature_compensation` / `ISP_EVAL_MODULE_TEMPERATURE_COMPENSATION` (25) | `isp_eval_eval_temperature_compensation` / `isp_eval_temperature_compensation` | **NV12 时序** `frame_count>=2`（冷→热顺序，`warmup_frames` 允许） | `scene_target`（primary）、`color_guard`（guard） | `ref.full_color`：PPM 单帧稳定目标参考，同宽高 | 比较冷/热帧间漂移与目标参考误差是否缩小，guard 查偏色/黑位/细节/降饱和；`source_frames`/`exposure_group`/`arm_*_config` 仅作追溯，不把温度码当摄氏度；缺可测漂移或目标→`UNVERIFIED`；不做设备闭环 |
+
+### 12.2 目标参考、盲目增强与输入证据规则
+
+- **目标参考优先于 A/B 自比**：v0.4 调色/转换/去雾类模块必须把单元测试与评估建立在 `valid=yes` 的明确目标参考上（PPM 目标输出图或目标色卡）；目标参考由外部提供、与 A/B 臂独立，不得从 A/B 输出反推或使用未声明默认值。参考必须满足既有 `ref.*` 格式与维度/网格约束，且不能是常数/退化图或与输入逐像素相同导致场景未触发。缺失、`valid=no`、未打开、维度/网格不符、证据不足一律 `UNVERIFIED` 并写明原因，不能判 `improved`/`no_significant_change`。
+- **有目标的调色/转换 vs 盲目提升**：目标指标必须表达“相对目标参考的误差/距离减小”（如 luma/色度/HSV/码值误差），而不是单纯“更饱和/更亮/对比更高”。若 B 只是远离目标地提高饱和度、提亮或拉对比，应判变差/无改善（或 `UNVERIFIED`），不得给分；guard 必须覆盖中性灰/肤色/黑白位/高光/暗部/细节/光晕等副作用，guard 未测时由 `finalize` 拦为 `UNVERIFIED`。A 与自身对照必须为 `no_significant_change`。
+- **单帧 / 时序 / 设备闭环区分**：I09、I12、I13、I14、I15、I17、I25 为单帧 NV12（`frame_count=1, warmup_frames=0`），多帧输入在未实现前返回 `UNVERIFIED`；I16、I26 为文件级 NV12 时序（`frame_count>=2`），必须从像素测得状态变化/漂移，缺失变化或目标参考不齐→`UNVERIFIED`，不把 `source_frames` 文本或温度码当结构化真值；设备闭环（AE/AWB/AF、实机开关/增益/温度控制与遥测）仍属于 A/S 硬件线，不在 v0.4 离线模块范围，文件版不能验证也不得声称闭环收益。
+- **纯离线与旧版兼容**：九模块不新增清单字段、参考 kind、ROI role、报告字段或 schema 版本，复用既有 `primary`/`guard`、`ref.full_color`/`ref.color_chart`/`ref.dark`/`ref.bright` 与既有 NV12 文件源；旧清单、旧版测试和旧模块行为完全不变。九模块实现、样本与 QA 已合入；未提供模块库时 CLI 明确不可用（退出 3、不写报告），绝不伪造成功。
+- **公共层验证**：`tests/contract/test_v04_contract.c`（`contract_v04_modules`）、`tests/contract/test_v04_target_ref.c`、`tests/cli/test_cli_v04.c`（`cli.v04_modules`）与 `tests/cli/test_cli_v04_identity.c` 已加入；全量干净构建零告警、CTest **168/168 通过、0 skipped**；九模块实现、27 例生成器、独立 QA 与 §12.2.1 共享独立性校验及回归均已合入。
+
+### 12.2.1 v0.4 目标参考独立性校验（公共 C11 规则）
+
+- **共享实现**：公共 core 提供 `isp_eval_target_ref_check_frames()`（`include/isp_eval/analysis.h`、`src/core/target_ref.c`），九个 v0.4 目标参考模块在真实 CLI 与直接求值 API 中共同调用同一检查。该检查只比较调用方**已经读入的**目标 PPM 帧视图与 arm A 计分帧/primary ROI 帧视图，不额外 reset/next/读取任何 source，因此不消耗流、不改变预热跳过顺序、不影响读取失败注入测试；各模块仍先执行原有格式/维度/网格/退化目标/读取错误/ROI/序列校验，再进入该检查，原有错误原因保持优先。
+- **完整像素相同才保守排除**：全帧目标参考（`ref.full_color`/`ref.dark`/`ref.bright`）仅在参考 PPM RGB8 与 arm A **计分帧**按帧声明 `range/matrix` 及实际 `stride_y/stride_uv` 转换后的 RGB8 **逐像素完全相同**时判为自证参考；参考与输入只差一个像素/通道（高度相似但不同）或仅局部区域相同不拒绝。色卡目标参考（`ref.color_chart`）在参考与帧同宽高时检查整幅逐像素相同；与尺寸无关，按契约 `chart_cols/rows/inset` 分别对参考整幅与 arm A primary ROI 采样，只有**所有网格单元**的 RGB 均值都相同才判为网格级自证；合法独立尺寸色卡、局部单元相同不拒绝。比较仅针对 arm A 计分帧，从不与 B 比较，因此 B 正确命中目标不会被误拒；也不依据样本名、文件名、`case_id`、路径或全图统计均值判断。
+- **时序与预热**：单帧模块只检查计分帧；`adaptive_gamma`/`temperature_compensation` 在已读的计分帧（`start_frame .. start_frame + frame_count - 1`，绝对帧索引）上检查，不额外读取或重置，warmup 帧不参与身份拒绝；目标与某计分帧像素相同时返回 `UNVERIFIED`，原因写为 `reference_equals_input:<kind>[:full_image|:grid]:frame=<绝对帧号>`，所有指标无效且 `side_effect = unmeasured`。旧版模块不在此检查范围（helper 返回 `NOT_APPLICABLE`），行为不变。
+- **适用范围与保守性声明**：规则是**保守排除**“与 arm A 计分输入完整像素相同的参考”，不能凭像素反推参考文件的真实来源、生成方式或意图；它不会拦截高度相似但非逐像素相同的参考，也不声称检测所有可能的样本构造方式。该规则只适用于要求独立目标的新版 v0.4 模块；不改变旧版模块、既有 27 正常样本/94 QA 负例、生成器或阈值。
+
+### 12.3 可选样本/QA 目录与样本约定
+
+- 顶层已可选发现并合入 `tools/synth_render`、`tests/synth_render`、`tests/qa_render`（目录存在且含 `CMakeLists.txt` 才纳入）；生成器目标 `isp_eval_synth_render` 覆盖九模块 27 例正常/副作用/不变样本，使用独立目标 PPM 参考，保留 `provenance = synthetic_selfcheck` 与冻结 `data_note`；`tests/synth_render` 与 `tests/qa_render` 已覆盖独立像素/CLI 自检与 27 正常例 + 94 负例 QA 验收。

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(isp_eval VERSION 0.3.0 LANGUAGES C)
+project(isp_eval VERSION 0.4.0 LANGUAGES C)
 
 #
 # isp-eval - lightweight file-based ISP A/B evaluation suite
@@ -53,6 +53,15 @@ set(ISP_EVAL_MODULE_STREAMS
     crosstalk
     false_color
     pfc
+    color_to_gray
+    hsv
+    saturation
+    contrast_brightness
+    gamma
+    adaptive_gamma
+    color_transform
+    dehaze
+    temperature_compensation
 )
 
 # Frozen stream directory layout. Only directories that already contain a
@@ -70,6 +79,7 @@ list(APPEND ISP_EVAL_SUBDIRS
     tools/synth
     tools/synth_detail
     tools/synth_optics
+    tools/synth_render
     tests/contract
     tests/cli
     tests/io
@@ -82,8 +92,10 @@ list(APPEND ISP_EVAL_SUBDIRS
     tests/synth
     tests/synth_detail
     tests/synth_optics
+    tests/synth_render
     tests/qa
     tests/qa_optics
+    tests/qa_render
 )
 
 foreach(sub IN LISTS ISP_EVAL_SUBDIRS)

@@ -1,0 +1,15 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_sat_color test_sat_color.c)
+target_include_directories(isp_eval_test_sat_color PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../src/saturation")
+target_link_libraries(isp_eval_test_sat_color PRIVATE isp_eval_saturation isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_sat_color)
+add_test(NAME saturation.color_math COMMAND isp_eval_test_sat_color)
+
+add_executable(isp_eval_test_sat_eval test_sat_eval.c)
+target_include_directories(isp_eval_test_sat_eval PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../src/saturation")
+target_link_libraries(isp_eval_test_sat_eval PRIVATE isp_eval_saturation isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_sat_eval)
+add_test(NAME saturation.evaluation COMMAND isp_eval_test_sat_eval)

@@ -55,6 +55,33 @@
 #ifndef ISP_EVAL_CLI_HAVE_PFC
 #define ISP_EVAL_CLI_HAVE_PFC 0
 #endif
+#ifndef ISP_EVAL_CLI_HAVE_COLOR_TO_GRAY
+#define ISP_EVAL_CLI_HAVE_COLOR_TO_GRAY 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_HSV
+#define ISP_EVAL_CLI_HAVE_HSV 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_SATURATION
+#define ISP_EVAL_CLI_HAVE_SATURATION 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_CONTRAST_BRIGHTNESS
+#define ISP_EVAL_CLI_HAVE_CONTRAST_BRIGHTNESS 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_GAMMA
+#define ISP_EVAL_CLI_HAVE_GAMMA 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_ADAPTIVE_GAMMA
+#define ISP_EVAL_CLI_HAVE_ADAPTIVE_GAMMA 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_COLOR_TRANSFORM
+#define ISP_EVAL_CLI_HAVE_COLOR_TRANSFORM 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_DEHAZE
+#define ISP_EVAL_CLI_HAVE_DEHAZE 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_TEMPERATURE_COMPENSATION
+#define ISP_EVAL_CLI_HAVE_TEMPERATURE_COMPENSATION 0
+#endif
 #ifndef ISP_EVAL_CLI_HAVE_REPORT
 #define ISP_EVAL_CLI_HAVE_REPORT 0
 #endif
@@ -110,6 +137,24 @@ static void print_error(const char *message)
 #define ISP_EVAL_CLI_FN_FALSE_COLOR_1 isp_eval_eval_false_color
 #define ISP_EVAL_CLI_FN_PFC_0 NULL
 #define ISP_EVAL_CLI_FN_PFC_1 isp_eval_eval_pfc
+#define ISP_EVAL_CLI_FN_COLOR_TO_GRAY_0 NULL
+#define ISP_EVAL_CLI_FN_COLOR_TO_GRAY_1 isp_eval_eval_color_to_gray
+#define ISP_EVAL_CLI_FN_HSV_0 NULL
+#define ISP_EVAL_CLI_FN_HSV_1 isp_eval_eval_hsv
+#define ISP_EVAL_CLI_FN_SATURATION_0 NULL
+#define ISP_EVAL_CLI_FN_SATURATION_1 isp_eval_eval_saturation
+#define ISP_EVAL_CLI_FN_CONTRAST_BRIGHTNESS_0 NULL
+#define ISP_EVAL_CLI_FN_CONTRAST_BRIGHTNESS_1 isp_eval_eval_contrast_brightness
+#define ISP_EVAL_CLI_FN_GAMMA_0 NULL
+#define ISP_EVAL_CLI_FN_GAMMA_1 isp_eval_eval_gamma
+#define ISP_EVAL_CLI_FN_ADAPTIVE_GAMMA_0 NULL
+#define ISP_EVAL_CLI_FN_ADAPTIVE_GAMMA_1 isp_eval_eval_adaptive_gamma
+#define ISP_EVAL_CLI_FN_COLOR_TRANSFORM_0 NULL
+#define ISP_EVAL_CLI_FN_COLOR_TRANSFORM_1 isp_eval_eval_color_transform
+#define ISP_EVAL_CLI_FN_DEHAZE_0 NULL
+#define ISP_EVAL_CLI_FN_DEHAZE_1 isp_eval_eval_dehaze
+#define ISP_EVAL_CLI_FN_TEMPERATURE_COMPENSATION_0 NULL
+#define ISP_EVAL_CLI_FN_TEMPERATURE_COMPENSATION_1 isp_eval_eval_temperature_compensation
 
 typedef isp_eval_status (*isp_eval_cli_eval_fn)(const isp_eval_eval_input *, isp_eval_module_result *,
                                                 isp_eval_error *);
@@ -137,7 +182,19 @@ typedef struct cli_module_entry {
     X(ISP_EVAL_MODULE_LSC, LSC, LSC, "isp_eval_lsc")                                                  \
     X(ISP_EVAL_MODULE_CROSSTALK, CROSSTALK, CROSSTALK, "isp_eval_crosstalk")                          \
     X(ISP_EVAL_MODULE_FALSE_COLOR, FALSE_COLOR, FALSE_COLOR, "isp_eval_false_color")                  \
-    X(ISP_EVAL_MODULE_PFC, PFC, PFC, "isp_eval_pfc")
+    X(ISP_EVAL_MODULE_PFC, PFC, PFC, "isp_eval_pfc")                                                  \
+    X(ISP_EVAL_MODULE_COLOR_TO_GRAY, COLOR_TO_GRAY, COLOR_TO_GRAY, "isp_eval_color_to_gray")          \
+    X(ISP_EVAL_MODULE_HSV, HSV, HSV, "isp_eval_hsv")                                                  \
+    X(ISP_EVAL_MODULE_SATURATION, SATURATION, SATURATION, "isp_eval_saturation")                      \
+    X(ISP_EVAL_MODULE_CONTRAST_BRIGHTNESS, CONTRAST_BRIGHTNESS, CONTRAST_BRIGHTNESS,                  \
+      "isp_eval_contrast_brightness")                                                                 \
+    X(ISP_EVAL_MODULE_GAMMA, GAMMA, GAMMA, "isp_eval_gamma")                                          \
+    X(ISP_EVAL_MODULE_ADAPTIVE_GAMMA, ADAPTIVE_GAMMA, ADAPTIVE_GAMMA, "isp_eval_adaptive_gamma")      \
+    X(ISP_EVAL_MODULE_COLOR_TRANSFORM, COLOR_TRANSFORM, COLOR_TRANSFORM,                              \
+      "isp_eval_color_transform")                                                                     \
+    X(ISP_EVAL_MODULE_DEHAZE, DEHAZE, DEHAZE, "isp_eval_dehaze")                                      \
+    X(ISP_EVAL_MODULE_TEMPERATURE_COMPENSATION, TEMPERATURE_COMPENSATION, TEMPERATURE_COMPENSATION,  \
+      "isp_eval_temperature_compensation")
 
 #define ISP_EVAL_CLI_MODULE_ENTRY(module_, fn_tag, have_tag, library_)                                \
     {                                                                                                 \

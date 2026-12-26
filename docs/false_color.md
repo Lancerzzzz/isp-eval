@@ -186,7 +186,8 @@ A/B 完全相同 → 目标无变化、副作用 `CLEAN`、`no_significant_chang
 - 防整图模糊：整帧 Y+UV 3×3 盒式模糊使目标假色大幅下降，但主区亮度边缘损失与 guard 细节损失触发 `COST` → `improved_with_cost`，绝不 `improved`；
 - 防去色无目标变化：仅 guard UV×0.70 → 目标不变 + `COST` → `worse`（`side_effect_cost_without_target_improvement`）；
 - 原生色度+亮度边缘对应与色度支撑：primary 为单条竖直亮度阶跃 x=15/16（40/200），仅 x=14/15 两侧原生色度格点 cx7,8 为原始边缘格点，膨胀 1 样本后掩码 cx6..9 共 64/256 样点（`edge_sample_fraction=0.25`）；移除远平坦区 cx0..5/cx10..15 的假色目标保持 25.0 不变，仅移除掩码区假色目标降到 0 → `improved`；
-- 不同位置/方向/相位：覆盖 2×2 网纹与 2×2 色度格点对齐（合成样本相位）、偏移 1 亮度像素相位、水平 1px 边、垂直 1px 边、对角阶跃边，均能检出边缘并判 `improved`/`clean`；强/弱假色强度（幅度 2.828/50 C code）、亮/暗块色度相位（单相位假色 RMS 13.0，反转相位同值 13.0）均有效；
+- 不同位置/方向/相位：96×64 精确复刻合成样本 ROI `neutral_edges(8,8,48,48)`/`color_detail(64,8,24,48)`（Y=40/192 网纹、UV=112/144 假色）得 target 22.6274→0、`edge_sample_fraction=1`、`improved`/`clean`；覆盖 2×2 网纹对齐/偏移 1 亮度像素相位、水平/垂直 1px 边、对角阶跃边，以及奇偶坐标边界（split_x=16/15 与 split_y=16/15 分别对应掩码比例 0.25/0.1875/0.25/0.1875）；强/弱假色强度（幅度 2.828/50 C code）、亮/暗块色度相位（单相位 RMS 13.0，反转相位同值 13.0）均有效；
+- 边界内存安全：primary ROI 置于帧右下边界 `(32,16,32,32)` 且访问器裁剪在 ROI 内；平坦亮度 + 高反差 padding 哨兵（0xFF/0x00）下仍为 `insufficient_neutral_edges`/`unverified`（padding 未被当作亮度边缘），真实 2×2 网纹时紧凑 stride 与 padded stride 全部 9 项指标逐项一致（`1e-12`）；
 - 无边缘与阈值边界：平坦亮度 primary（含奇数 ROI 原点）、20 Y code 低对比阶跃均保持 `scene_not_triggered:insufficient_neutral_edges`/`unverified` 全部指标无效；24 Y code 阶跃恰好触发并判 `improved`；仅模糊 primary 亮度边缘（保留假色）触发 `primary_luma_edge_loss` 代价且目标无变化时判 `worse`，不把误伤当无变化；
 - 证据不足：缺 guard、guard 灰度无彩色细节（`no_color_detail_evidence`）、primary 无亮度边缘、primary 有边缘但 A 无假色、1×1 guard 均 `UNVERIFIED`/全部无效或 `side_effect_not_measured`；
 - 异常边界：primary 3×3 过小、4×4 奇数原点仅 1 个完整块（不足 4 边缘样点）、15/30 奇数原点尺寸正常路径、ROI 越界、多帧、`switch_confirmed=no`、源截断、RGB24、缺 arm_a、帧视图尺寸不匹配、非法 stride 视图、API 空指针；
@@ -194,7 +195,7 @@ A/B 完全相同 → 目标无变化、副作用 `CLEAN`、`no_significant_chang
 
 **真实公共接口验证**（公共枚举 `ISP_EVAL_MODULE_FALSE_COLOR=15`、原型、顶层模块流与 `isp_eval_synth_optics` 均已合入）：
 
-- 全量构建零告警；`ctest -R false_color.analysis` 通过，直接运行 `false_color: 432 checks passed`；
+- 全量构建零告警；`ctest -R false_color.analysis` 通过，直接运行 `false_color: 535 checks passed`；
 - 真实 CLI 运行生成器样本（`isp_eval_synth_optics --out build/generated_optics` + `isp_eval run`）：
   - `synthetic_false_color`：`verdict: improved`、`verdict_reason: target_improved`、`side_effect: clean`；`primary_false_color 22.6274→0 C code`，`primary_luma_edge_strength 106.331→106.331`，`primary_edge_sample_fraction 1→1`，guard 彩条饱和度/色度细节保持；
   - `synthetic_false_color_sidefx`：`verdict: improved_with_cost`、`side_effect: cost`；note `side_effect_cost: guard_color_detail_loss=100.0%(A=38.48 B=0.00); guard_chroma_saturation_loss=100.0%(A=35.8 B=0.0);`；

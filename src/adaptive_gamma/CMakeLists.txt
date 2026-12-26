@@ -1,0 +1,4 @@
+add_library(isp_eval_adaptive_gamma STATIC adaptive_gamma.c)
+
+target_link_libraries(isp_eval_adaptive_gamma PUBLIC isp_eval_core)
+isp_eval_enable_warnings(isp_eval_adaptive_gamma)

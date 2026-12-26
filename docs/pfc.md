@@ -192,13 +192,14 @@ A/B 完全相同 → 目标无变化、副作用 `CLEAN`、`no_significant_chang
 - 样本相位与不同位置/方向：96×64 样本同几何（边界 x=31/32、ROI 8,8,48,48、4px 紫边跨 cx14,15 暗侧或 cx16,17 亮侧）两方向均精确检出紫边目标 29.0、`edge_sample_fraction=1/6` 并判 `improved`/`clean`；水平边界 y=15/16、错位奇边界 x=14/15（掩码 cx6..8，fraction=48/256）、对角边界均检出并判 `improved`/`clean`；
 - 强度、颜色特异性与真实紫色物体：弱紫边 `(4,6)` 投影 10/√2≈7.071 与强紫边 `(22,36)` 投影 58/√2≈41.012 均有效；绿色 `(90,128)` 与蓝青 `(160,110)` 边缘色投影为 0 → `no_purple_fringe_evidence`/`unverified`；guard 为中性背景上局部 12×12 紫物体矩形时仍有有效紫色饱和度证据（clean 保留），褪色后触发 `guard_purple_saturation_loss` 代价 → `improved_with_cost`；
 - 无边缘与阈值边界：平坦亮度 primary 带紫色偏色、20 Y code 低对比阶跃均保持 `insufficient_edge_samples`/`unverified` 全部指标无效；24 Y code 阶跃恰好触发并判 `improved`/`clean`；
+- 边界内存安全：primary ROI 置于帧右下边界 `(32,16,32,32)` 且局部窗口裁剪在 ROI 内；平坦亮度 + 高反差 padding 哨兵（0xFF/0x00）下仍为 `insufficient_edge_samples`/`unverified`（padding 未被当作亮暗边缘），真实边界在 split_x=48 时紧凑 stride 与 padded stride 全部 9 项指标逐项一致（`1e-12`）、`edge_sample_fraction=0.25`、`improved`/`clean`；
 - 证据不足：缺 guard、guard 绿色非紫色物体（`no_purple_guard_evidence`）、primary 无亮暗边缘（`scene_not_triggered:insufficient_edge_samples`）、primary 有边缘但 A 无紫边（`scene_not_triggered:no_purple_fringe_evidence`）、1×1 guard（样点不足，`side_effect_not_measured`）均 `UNVERIFIED`/全部无效或 `side_effect_not_measured`；
 - 异常边界：primary 3×3 过小、4×4 奇数原点仅 1 个完整边缘样点、15/30 奇数原点尺寸正常路径、ROI 越界、多帧、`switch_confirmed=no`、源截断、RGB24、缺 arm_a、帧视图尺寸不匹配、非法 stride 视图、API 空指针；
 - padded stride 与预热：紧凑 stride 64/64 vs padded A(72/68)/B(76/70) 与混合 stride，padding 哨兵 0x11/0x22/0xA5/0x00/0xFF，所有 9 项指标 A/B 值一致（`1e-12`）且 verdict 一致；`warmup_frames=1` 预热垃圾帧被跳过，指标与单帧夹具一致。
 
 **真实公共接口验证**（公共枚举 `ISP_EVAL_MODULE_PFC=16`、原型、顶层模块流与 `isp_eval_synth_optics` 均已合入）：
 
-- 全量构建零告警；`ctest -R pfc.analysis` 通过，直接运行 `pfc: 424 checks passed`；
+- 全量构建零告警；`ctest -R pfc.analysis` 通过，直接运行 `pfc: 486 checks passed`；
 - 真实 CLI 运行生成器样本（`isp_eval_synth_optics --out build/generated_optics` + `isp_eval run`）：
   - `synthetic_pfc`：`verdict: improved`、`verdict_reason: target_improved`、`side_effect: clean`；`primary_purple_fringe 29→0 C code`，`primary_luma_edge_strength 19.8033→19.8033`，`primary_edge_sample_fraction 0.166667→0.166667`，`guard_purple_saturation 65.0538→65.0538`；
   - `synthetic_pfc_sidefx`：`verdict: improved_with_cost`、`side_effect: cost`；note `side_effect_cost: guard_purple_saturation_loss=100.0%(A=65.1 B=0.0);`；

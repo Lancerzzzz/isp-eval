@@ -1,0 +1,9 @@
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+add_executable(isp_eval_test_temperature_compensation test_temperature_compensation.c)
+target_link_libraries(isp_eval_test_temperature_compensation PRIVATE isp_eval_temperature_compensation isp_eval_core)
+isp_eval_enable_warnings(isp_eval_test_temperature_compensation)
+
+add_test(NAME temperature_compensation.analysis COMMAND isp_eval_test_temperature_compensation)

@@ -22,4 +22,20 @@ if(TARGET isp_eval AND TARGET isp_eval_io AND TARGET isp_eval_report)
     add_executable(isp_eval_test_cli_v03 test_cli_v03.c)
     isp_eval_enable_warnings(isp_eval_test_cli_v03)
     add_test(NAME cli.v03_modules COMMAND isp_eval_test_cli_v03 $<TARGET_FILE:isp_eval>)
+
+    add_executable(isp_eval_test_cli_v04 test_cli_v04.c)
+    isp_eval_enable_warnings(isp_eval_test_cli_v04)
+    add_test(NAME cli.v04_modules COMMAND isp_eval_test_cli_v04 $<TARGET_FILE:isp_eval>)
+endif()
+
+if(TARGET isp_eval AND TARGET isp_eval_core AND TARGET isp_eval_synth_render AND TARGET isp_eval_synth)
+    add_executable(isp_eval_test_cli_v04_identity test_cli_v04_identity.c)
+    target_link_libraries(isp_eval_test_cli_v04_identity PRIVATE isp_eval_core)
+    isp_eval_enable_warnings(isp_eval_test_cli_v04_identity)
+    add_dependencies(isp_eval_test_cli_v04_identity isp_eval isp_eval_synth_render isp_eval_synth)
+    add_test(NAME cli.v04_identity
+             COMMAND isp_eval_test_cli_v04_identity
+                     $<TARGET_FILE:isp_eval>
+                     $<TARGET_FILE:isp_eval_synth_render>
+                     $<TARGET_FILE:isp_eval_synth>)
 endif()
