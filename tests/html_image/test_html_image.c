@@ -1963,20 +1963,24 @@ static void test_paths(void)
         isp_eval_html_report_free(&report);
     }
 
-    /* Remote/UNC input directory is rejected for crop-bearing reports. */
+    /* Reject remote, UNC and device prefix spellings before any crop I/O. */
     {
-        isp_eval_html_crop_entry *entry;
-        init_report(&report, ISP_EVAL_HTML_KIND_IMAGE_RUN);
-        entry = add_valid_crop(&report, "victim");
-        (void)entry;
-        isp_eval_html_images_init(&images);
-        isp_eval_error_clear(&err);
-        status = isp_eval_html_load_crop_images("\\\\server\\share\\report", &report, &images, &err);
-        CHECK(status == ISP_EVAL_ERR_INVALID_ARG);
-        CHECK(err.message[0] != '\0');
-        CHECK(images.roi_count == 0u);
-        isp_eval_html_images_free(&images);
-        isp_eval_html_report_free(&report);
+        const char *const paths[] = {"\\\\server.invalid\\share\\report", "//server.invalid/share/report",
+                                     "\\\\?\\C:\\report", "\\\\.\\C:\\report", "/\\server.invalid/share/report"};
+        size_t i;
+
+        for (i = 0u; i < sizeof(paths) / sizeof(paths[0]); ++i) {
+            init_report(&report, ISP_EVAL_HTML_KIND_IMAGE_RUN);
+            (void)add_valid_crop(&report, "victim");
+            isp_eval_html_images_init(&images);
+            isp_eval_error_clear(&err);
+            status = isp_eval_html_load_crop_images(paths[i], &report, &images, &err);
+            CHECK(status == ISP_EVAL_ERR_INVALID_ARG);
+            CHECK(strstr(err.message, "remote or device input directories") != NULL);
+            CHECK(images.roi_count == 0u);
+            isp_eval_html_images_free(&images);
+            isp_eval_html_report_free(&report);
+        }
     }
 
     cleanup_topic();

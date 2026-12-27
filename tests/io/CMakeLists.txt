@@ -36,3 +36,10 @@ add_test(NAME io.pair COMMAND isp_eval_io_pair_test)
 add_test(NAME io.pair_from_other_cwd COMMAND isp_eval_io_pair_test --from-other-cwd)
 set_tests_properties(io.pair_from_other_cwd PROPERTIES
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/pair_tmp/elsewhere")
+
+if(UNIX AND NOT WIN32)
+    add_executable(isp_eval_io_posix_links_test test_posix_manifest_links.c)
+    target_link_libraries(isp_eval_io_posix_links_test PRIVATE isp_eval_io)
+    isp_eval_enable_warnings(isp_eval_io_posix_links_test)
+    add_test(NAME io.posix_manifest_links COMMAND isp_eval_io_posix_links_test)
+endif()

@@ -13,7 +13,7 @@ static void usage(FILE *out)
                   "Writes <dir>/p0/<module>_<variant>/{arm_a.nv12,arm_b.nv12,case.ini}.\n"
                   "Both selectors default to all (nine synthetic_selfcheck inputs, not real ISP evidence).\n"
                   "Generation does not check which evaluators are linked into isp_eval.\n"
-                  "In the v0.8.0 two-module build, false_color_chart and luma_nr_multiframe can run six cases.\n"
+                  "In the two-module build, false_color_chart and luma_nr_multiframe can run six cases.\n"
                   "The three chroma_nr_multiframe cases are preparation only in that build; run needs its library.\n"
                   "The existing single-frame chroma_nr evaluator is separate and remains available in a full build.\n"
                   "Files are created exclusively; no existing output is replaced.\n");

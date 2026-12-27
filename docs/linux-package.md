@@ -1,11 +1,11 @@
 # Linux x86 发布包（中文使用指南）
 
-本指南适用于 **GNU/Linux** 上的纯 C11 `isp-eval` 包。正式包的命名如下
-（以双模块 `0.8.0` 说明格式；只有公开标签和原生验收均完成后才有可交付工件）：
+本指南适用于 **GNU/Linux** 上的纯 C11 `isp-eval` 包。以下用 `0.8.1` 说明格式；
+两个架构分别以公开标签构建且实际通过原生验收的包为准，不表示已有可交付工件。
 
-* `isp-eval-v0.8.0-linux-x86_64.tar.gz`：ELF64，机器类型 `Advanced Micro
+* `isp-eval-v0.8.1-linux-x86_64.tar.gz`：ELF64，机器类型 `Advanced Micro
   Devices X86-64`，面向 x86_64/amd64。
-* `isp-eval-v0.8.0-linux-i686.tar.gz`：ELF32，机器类型 `Intel 80386`，面向
+* `isp-eval-v0.8.1-linux-i686.tar.gz`：ELF32，机器类型 `Intel 80386`，面向
   32 位 i686；它**不是** x86_64/amd64 包的别名。
 
 若文件名含 `-acceptance-<commit12>`，其中必有 `ACCEPTANCE-ONLY.txt`，那是仅供
@@ -109,8 +109,8 @@ ABI 兼容的 GNU/Linux。`RUNTIME.txt` 逐个程序列出实际用到的最高 
 源码验收通过并公开以后才执行。公开仓库的默认分支及拟发布标签都必须已包含
 经批准的 `.github/workflows/linux-package-acceptance.yml` 和 Linux 打包代码。
 选择一个已公开的 `vMAJOR.MINOR.PATCH` 标签，使用源码验收记录给出的 **完整
-40 位提交 SHA**，不要临时从未知的检出结果替代它。旧 `v0.7.0` 标签不包含此
-打包增量，不可用于本流程，也不要改动旧标签。若 GitHub 尚未识别此工作流，
+40 位提交 SHA**，不要临时从未知的检出结果替代它。`v0.8.0` 的 Linux 构建
+未通过 CTest、没有工件；不要改动旧标签或用它代替 `v0.8.1`。若 GitHub 尚未识别此工作流，
 先检查默认分支中的工作流注册及标签中的文件，不要改用分支生成正式包。
 
 由有权手动调度的发布维护者执行（`repo`、`tag`、`expected_commit` 先按验收

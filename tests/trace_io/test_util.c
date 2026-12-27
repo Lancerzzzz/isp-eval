@@ -200,12 +200,13 @@ long test_read_file(const char *path, char *out, size_t cap)
 
 bool test_file_exists(const char *path)
 {
-    FILE *fp = fopen(path, "rb");
-    if (fp == NULL) {
-        return false;
-    }
-    (void)fclose(fp);
-    return true;
+#ifdef _WIN32
+    struct _stat st;
+    return _stat(path, &st) == 0 && (st.st_mode & _S_IFMT) == _S_IFREG;
+#else
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+#endif
 }
 
 bool test_dir_exists(const char *path)

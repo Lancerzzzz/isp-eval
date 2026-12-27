@@ -70,6 +70,8 @@ void trace_io_trim(char **text);
 
 bool trace_io_path_canonicalize(const char *path, char *out, size_t cap, isp_eval_error *err);
 bool trace_io_paths_equal(const char *a, const char *b);
+/* 1 for a directory, 0 for another object, -1 if stat fails. */
+int trace_io_stat_is_dir(const char *path);
 
 typedef struct trace_io_line_reader {
     FILE *fp;

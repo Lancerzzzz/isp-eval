@@ -56,7 +56,7 @@ v0.8.0 双模块范围为 25 个既有图像模块、两种增强图像模式和
 # 源码构建与完整测试（需 CMake ≥3.16 + CTest、C11 编译器与 Ninja 或 MinGW Makefiles；全部产物在 build/）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 
-# 版本（应为 isp-eval 0.8.0+git.<commit> (contract 1)，源码归档构建无 Git 后缀）
+# 版本（应为 isp-eval 0.8.1+git.<commit> (contract 1)，源码归档构建无 Git 后缀）
 .\build\dev\src\cli\isp_eval.exe --version
 
 # 日志 trace 示例：真实 CLI 运行 docs/trace_example.ini（synthetic_selfcheck，不是真机记录）
@@ -98,6 +98,6 @@ Get-Content build\synthetic_color_transform_out\summary.txt
 
 ## 6. 版本与提交记录
 
-- 当前产品版本 `0.8.0`（`CMakeLists.txt` 与 `ISP_EVAL_VERSION_STRING` 一致）；`ISP_EVAL_CONTRACT_VERSION=1`、图像 schema `1`、trace schema `1` 不变。五个既有生成器内部版本保持历史 `0.1.0`/`0.2.0`/`0.3.0`/`0.4.0`/`0.5.0`。
+- 当前产品版本 `0.8.1`（`CMakeLists.txt` 与 `ISP_EVAL_VERSION_STRING` 一致）；`ISP_EVAL_CONTRACT_VERSION=1`、图像 schema `1`、trace schema `1` 不变。五个既有生成器内部版本保持历史 `0.1.0`/`0.2.0`/`0.3.0`/`0.4.0`/`0.5.0`。
 - v0.7.0 仅新增 `false_color` 来源证据门控有限修复与版本/文档/验证记录更新；不改其他判定、指标、阈值、旧测试期望、报告格式、样本或运行依赖。v0.6.0 历史：新增离线 HTML 报告公共头/呈现层/解析流/图像嵌入流/`report` 子命令、独立 HTML QA、产品版本与文档更新及公开数据集元数据索引。历史 v0.5.0 集成包含 trace_io 裸参考名/相位窗修复、原始观测列生成器、结构化 RGBIR 与 QA 原始观测列适配（242/242）。
 - 历史版本：v0.2.0（93 测试/34 样本）、v0.3.0（122 测试/50 样本/16 optics）、v0.4.0（168 测试/77 样本/27 render）、v0.5.0（242 测试/25 图像模块 + 15 日志族）；v0.6/v0.7 的 273 项 CTest 是当时复验记录。

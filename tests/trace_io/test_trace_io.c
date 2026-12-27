@@ -10,6 +10,7 @@
 #include "test_util.h"
 
 #include <ctype.h>
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1030,8 +1031,10 @@ static void test_csv_errors(void)
         test_join_path(frames_dir, sizeof(frames_dir), fx.dir, "frames.csv");
         CHECK(test_make_dir(frames_dir) == 0);
         status = run_fixture(&fx, &err);
-        CHECK(status != ISP_EVAL_OK);
+        CHECK(status == ISP_EVAL_ERR_IO);
         CHECK_CONTAINS(err.message, "cannot open trace frames CSV");
+        CHECK_CONTAINS(err.message, "is a directory");
+        CHECK(test_dir_exists(frames_dir));
         expect_no_report(&fx);
     }
 }
@@ -1936,7 +1939,9 @@ static void test_output_guards(void)
         CHECK(status == ISP_EVAL_ERR_IO);
         CHECK_CONTAINS(err.message, "is a directory");
         CHECK(!test_file_exists(fx.metrics));
+        CHECK(!test_dir_exists(fx.metrics));
         CHECK(!test_file_exists(fx.summary));
+        CHECK(test_dir_exists(summary_dir));
         (void)test_remove_dir(fx.out);
         (void)test_remove_dir(fx.dir);
     }
@@ -1953,7 +1958,9 @@ static void test_output_guards(void)
         CHECK(status == ISP_EVAL_ERR_IO);
         CHECK_CONTAINS(err.message, "is a directory");
         CHECK(!test_file_exists(fx.summary));
+        CHECK(!test_dir_exists(fx.summary));
         CHECK(!test_file_exists(fx.metrics));
+        CHECK(test_dir_exists(metrics_dir));
         (void)test_remove_dir(fx.out);
         (void)test_remove_dir(fx.dir);
     }
@@ -2091,6 +2098,8 @@ static void test_io_errors(void)
         status = isp_eval_trace_run_file(fx.manifest, fx.out, &err);
         CHECK(status == ISP_EVAL_ERR_IO);
         CHECK_CONTAINS(err.message, "cannot open trace manifest");
+        CHECK_CONTAINS(err.message, "is a directory");
+        CHECK(test_dir_exists(fx.manifest));
         expect_no_report(&fx);
         (void)test_remove_dir(fx.dir);
     }
@@ -2428,8 +2437,22 @@ static void test_extrema_bounds(void)
     CHECK(read_metrics(&fx, metrics, sizeof(metrics)) > 0);
     CHECK_CONTAINS(metrics, ",1e+308,1e+308,0,true,\n");
     CHECK(fake_get()->snap_first_frame_index == 18446744073709551615ull);
-    CHECK(fake_get()->snap_first_time_valid && fake_get()->snap_first_time_ms == -1e308);
-    CHECK(fake_get()->snap_first_value_valid && fake_get()->snap_first_value == 1e308);
+    CHECK(fake_get()->snap_first_time_valid);
+    CHECK(fake_get()->snap_first_value_valid);
+    {
+        /* 1e308 rounded to binary64 under round-to-nearest. Compare stored
+         * doubles, not an unsuffixed decimal constant in the evaluation format. */
+        const volatile double expected = 0x1.1ccf385ebc8a0p+1023;
+        const double time = fake_get()->snap_first_time_ms;
+        const double value = fake_get()->snap_first_value;
+
+        if (time != -expected || value != expected) {
+            (void)fprintf(stderr, "extrema snapshot: time %.17g value %.17g expected magnitude %.17g "
+                          "(FLT_EVAL_METHOD=%d)\n", time, value, expected, FLT_EVAL_METHOD);
+        }
+        CHECK(time == -expected);
+        CHECK(value == expected);
+    }
     (void)test_remove_dir(fx.out);
     (void)test_remove_dir(fx.dir);
 }

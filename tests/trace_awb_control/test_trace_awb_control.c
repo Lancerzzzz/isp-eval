@@ -7,6 +7,7 @@
  */
 #include "isp_eval/trace.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -40,6 +41,23 @@ static isp_eval_trace_document g_doc;
 static isp_eval_trace_frame g_frames[64];
 static isp_eval_trace_result g_res;
 static isp_eval_error g_err;
+
+static bool near_fixture_mean(double actual, unsigned int exact_sum_tenths)
+{
+    /* Each fixture has four nonnegative post-event observations. Its reference
+     * is the exact decimal sum divided by four, not an evaluator recomputation.
+     * Operand rounding, at most four additions, division and the final stores
+     * are covered by 8*DBL_EPSILON relative under round-to-nearest. */
+    const volatile double expected = (double)exact_sum_tenths / 40.0;
+    double tolerance = 8.0 * DBL_EPSILON * expected;
+    bool ok = isfinite(actual) && actual >= expected - tolerance && actual <= expected + tolerance;
+
+    if (!ok) {
+        (void)fprintf(stderr, "fixture mean: actual %.17g expected %.17g tolerance %.17g (FLT_EVAL_METHOD=%d)\n",
+                      actual, expected, tolerance, FLT_EVAL_METHOD);
+    }
+    return ok;
+}
 
 static void set_text(char *dst, size_t cap, const char *src)
 {
@@ -293,7 +311,8 @@ static void test_positive_and_schema(void)
     CHECK_STR_EQ(g_res.metrics[2].unit, "count");
     CHECK(g_res.metrics[0].valid && g_res.metrics[1].valid && g_res.metrics[2].valid);
     CHECK(g_res.metrics[0].a_value == 400.0 && g_res.metrics[0].b_value == 200.0);
-    CHECK(g_res.metrics[1].a_value == 4.625 && g_res.metrics[1].b_value == 2.3);
+    CHECK(near_fixture_mean(g_res.metrics[1].a_value, 185u));
+    CHECK(near_fixture_mean(g_res.metrics[1].b_value, 92u));
     CHECK(g_res.metrics[2].a_value == 0.0 && g_res.metrics[2].b_value == 0.0);
 }
 
@@ -352,8 +371,9 @@ static void test_no_change_cost_and_overshoot(void)
     CHECK(g_res.side_effect_status == ISP_EVAL_SIDE_EFFECT_COST);
     CHECK(g_res.metrics[0].valid && g_res.metrics[0].a_value == 200.0 &&
           g_res.metrics[0].b_value == 200.0);
-    CHECK(g_res.metrics[1].valid && g_res.metrics[1].a_value == 3.55 &&
-          g_res.metrics[1].b_value == 3.75);
+    CHECK(g_res.metrics[1].valid);
+    CHECK(near_fixture_mean(g_res.metrics[1].a_value, 142u));
+    CHECK(near_fixture_mean(g_res.metrics[1].b_value, 150u));
 
     /* Overshoot / rebound delays settle and counts oscillation reversals. */
     base_doc();

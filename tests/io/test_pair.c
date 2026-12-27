@@ -4,6 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#include <direct.h>
+#define test_change_dir _chdir
+#else
+#include <unistd.h>
+#define test_change_dir chdir
+#endif
+
 #ifndef ISP_EVAL_IO_PAIR_TMP
 #error "ISP_EVAL_IO_PAIR_TMP must be defined by CMake"
 #endif
@@ -514,9 +522,10 @@ static void test_from_other_cwd(void)
         return;
     }
     CHECK(m.schema_version == 1u);
-    CHECK_CONTAINS(m.arm_a.path, "/media/cwd_off.nv12");
-    CHECK_CONTAINS(m.arm_b.path, "/media/cwd_on.nv12");
-    CHECK(m.arm_a.path[0] != '.');
+    CHECK_STR_EQ(m.arm_a.path, off_path);
+    CHECK_STR_EQ(m.arm_b.path, on_path);
+    /* Read from the loaded spec after moving away from its original anchor. */
+    CHECK(test_change_dir("..") == 0);
     CHECK(isp_eval_file_source_open(&m.arm_a, &a, &err) == ISP_EVAL_OK);
     if (a != NULL) {
         CHECK(isp_eval_source_next(a, &frame, &err) == ISP_EVAL_OK);

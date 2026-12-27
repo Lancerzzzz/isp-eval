@@ -17,7 +17,7 @@
 | 无效指标（`valid=false`） | 数值列空/`n/a`，`invalid_reason` 必填 | 显示“无效 + 原因”，数值用 `—`，绝不按 0 展示 |
 | 来源与三轴 | `provenance`/`data_note`；trace 的 `log_format` / `controlled_ab` / `hardware_evidence` / `side_effect` 各自 reason/note | 合成自检与真机来源分开标识；三轴与代价分别展示；`unverified`/`unmeasured` 绝不写成“通过”或“已核实” |
 
-不读取：manifest / `*.ini`、原始媒体、trace CSV、参考媒体、`crops/` 内未被 `crop:` 引用的文件、目录清单或环境信息；HTML 中不写入输入/输出路径、时间戳、主机名或无关原始文件。v0.5 输入/报告契约、`run`/`trace` 行为与退出码保持兼容；离线 HTML 报告由 v0.6.0 引入，当前产品版本 `0.8.0`；旧模块报告仍可读，P0 报告须用识别新增模块标识的 `report`，不能交给原版 v0.7.0 重渲染。
+不读取：manifest / `*.ini`、原始媒体、trace CSV、参考媒体、`crops/` 内未被 `crop:` 引用的文件、目录清单或环境信息；HTML 中不写入输入/输出路径、时间戳、主机名或无关原始文件。v0.5 输入/报告契约、`run`/`trace` 行为与退出码保持兼容；离线 HTML 报告由 v0.6.0 引入，当前产品版本 `0.8.1`；旧模块报告仍可读，P0 报告须用识别新增模块标识的 `report`，不能交给原版 v0.7.0 重渲染。
 
 ## 2. 公共接口：`include/isp_eval/html_report.h`
 
@@ -106,7 +106,7 @@ isp_eval report --input=<dir> --out=<html-file>
 - `src/cli/cli_args.c` 新增 `report` 命令与 `--input`（仅 `report` 接受）；`--out` 在 `report` 下为输出 HTML 文件路径；重复/缺值/空值/未知选项（含 `report` 的 `--manifest`/`--crop-frame`、`run`/`trace` 的 `--input`）为用法错误退出 `2`。
 - 退出码：`0` HTML 已写出；`2` 用法错误；`3` 输入/解析/嵌图/输出写入错误或缺少依赖（不写 HTML）；`4` 内部错误/内存不足（不写 HTML）。错误写 stderr。
 - 构建期自动探测 `isp_eval_html_report`、`isp_eval_html_parse`、`isp_eval_html_image`；三者齐全时 `cli_report()` 依次调用解析 → 嵌图 → 写新 HTML 并释放资源。缺少解析/嵌图库时明确报 `HTML report generation is not available in this build ...; no HTML was written` 并退出 `3`，不创建输出文件。
-- 现有 `run`/`trace`/`--version`/`--help` 行为保持；当前 `--version` 输出 `isp-eval 0.8.0+git.<commit> (contract 1)`（无 Git 信息时省略 `+git.<commit>`；v0.6.0 时为 `0.6.0`）；`--help` 含 `report --input <dir> --out <html-file>`。
+- 现有 `run`/`trace`/`--version`/`--help` 行为保持；当前 `--version` 输出 `isp-eval 0.8.1+git.<commit> (contract 1)`（无 Git 信息时省略 `+git.<commit>`；v0.6.0 时为 `0.6.0`）；`--help` 含 `report --input <dir> --out <html-file>`。
 
 ## 5. 构建、测试与实测
 

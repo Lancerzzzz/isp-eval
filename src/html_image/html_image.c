@@ -162,25 +162,13 @@ static void set_image_error(isp_eval_html_image *image, const char *reason)
     }
 }
 
-static bool path_is_sep(char c)
-{
-#ifdef _WIN32
-    return c == '/' || c == '\\';
-#else
-    return c == '/';
-#endif
-}
-
-/* Refuse UNC/remote prefixes and Windows device-path prefixes. */
+/* Apply this input policy before native path joining, even on POSIX. */
 static bool input_dir_is_remote_or_device(const char *path)
 {
     if (path == NULL || path[0] == '\0') {
         return false;
     }
-    if (path_is_sep(path[0]) && path_is_sep(path[1])) {
-        return true;
-    }
-    return false;
+    return (path[0] == '/' || path[0] == '\\') && (path[1] == '/' || path[1] == '\\');
 }
 
 /* ------------------------------------------------------------------------- */

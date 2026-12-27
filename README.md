@@ -1,4 +1,4 @@
-# isp-eval 0.8.0
+# isp-eval 0.8.1
 
 轻量、文件版的 ISP 模块 A/B 效果对比、设备日志证据评估与离线视觉报告套件（纯 C11 + CMake/CTest，零第三方运行时依赖）。
 
@@ -8,7 +8,7 @@
 - `trace`（trace schema 1）：读取本地设备日志清单、固定 22 核心列逐帧 CSV、`[values]` 声明的真实逐帧原始观测列、独立参考与场景事件，覆盖 **15 个设备/日志族**，只做本地日志证据与受控参考评估。
 - `report`（v0.6.0 新增）：读取现有 `run`/`trace` 报告目录（`summary.txt`、`metrics.csv` 与 `crops/` 引用），生成单文件离线 HTML 视觉报告；不读取原图/原始媒体/清单、不重算指标、不改变判定、不驱动 ISP。
 
-当前产品版本：`0.8.0`（`ISP_EVAL_VERSION_STRING = "0.8.0"`），契约版本、图像清单及 trace schema 均仍为 `1`。本双模块范围增加显式选择的 `false_color_chart` 和实验性 `luma_nr_multiframe`，不替代旧模块。v0.6.0 引入离线 `report`，v0.7.0 的原 `false_color` 来源证据有限修复保留。
+当前产品版本：`0.8.1`（`ISP_EVAL_VERSION_STRING = "0.8.1"`），契约版本、图像清单及 trace schema 均仍为 `1`。本补丁修复跨平台清单路径、trace 目录拒错和离线裁图路径兼容性，并修正测试的浮点比较；不改变评分或 v0.8.0 的双模块范围：显式选择的 `false_color_chart` 和实验性 `luma_nr_multiframe` 不替代旧模块。v0.6.0 引入离线 `report`，v0.7.0 的原 `false_color` 来源证据有限修复保留。
 
 ## 什么时候会误判，怎样复核
 
@@ -83,7 +83,7 @@ isp_eval report --input=<现有报告目录> --out=<新HTML文件>
 - **本地验证环境**：Windows PowerShell 5.1+（`scripts/build.ps1`）+ CMake ≥ 3.16（含 CTest）+ C11 编译器（脚本默认查找 MinGW-w64 GCC）+ Ninja 或 MinGW Makefiles。请为当前源码运行完整 CTest；历史复验数字见 [`docs/next.md`](docs/next.md)。
 - **运行依赖**：仅标准 C 运行时，零第三方运行时依赖；MinGW 构建静态链接（`-static`）。可选 Git 仅用于克隆及生成版本串 `+git.<commit>`，不参与运行。
 - **脚本不会安装或下载工具**：`scripts/build.ps1` 只在本进程内设置 PATH/TMP，构建与测试产物全部写入项目内 `build/`（已 gitignore），不修改全局配置。脚本会在 PATH 与常见安装位置查找工具；若工具不在 PATH 或未被自动找到，可在运行脚本前设置环境变量 `ISP_EVAL_CMAKE`（指向 `cmake.exe`）和 `ISP_EVAL_CC`（指向 `gcc.exe`），或用下面的手动 CMake 命令并填入工具的实际完整路径。
-- **Linux 两架构**：`x86_64` 与 `i686` 的包待公开 `v0.8.0` 标签后才由 Actions 生成和分别验证；本文不声称已有已验收的 Linux 成品。i686 单个输入文件的定位上限为 `2,147,483,647` 字节，另须符合模块/格式约定。见 [`docs/linux-package.md`](docs/linux-package.md)。
+- **Linux 两架构**：`x86_64` 与 `i686` 分别以公开 `v0.8.1` 标签构建且实际通过原生验收的包为准；本文不声称已有已验收的 Linux 成品。i686 单个输入文件的定位上限为 `2,147,483,647` 字节，另须符合模块/格式约定。见 [`docs/linux-package.md`](docs/linux-package.md)。
 - **源码构建路径 vs Windows 便携包**：本仓库只提供源代码，不随附预编译的 Windows 便携包，也不依赖 GitHub Release 资产或厂商 SDK。本文所有可执行文件路径均为源码树经 `scripts\build.ps1` 构建后的 `.\build\dev\...` 路径（例如 `.\build\dev\src\cli\isp_eval.exe`）；若你自行把构建产物打包成便携目录，请以该目录中的实际文件布局为准，不要套用示例中的 `build\dev\...` 路径。项目维护者另行分发的 Windows x64 便携包只含编译产物、示例与说明，不含外部数据，也不改变本仓库的源码定位与运行依赖。
 
 ## 从源码目录干净构建与验证
@@ -105,7 +105,7 @@ ctest --test-dir build/dev --output-on-failure
 ```
 
   没有 Ninja 时可将生成器改为 `-G "MinGW Makefiles"`。若 `cmake`/`ctest`/`gcc`/`ninja` 不在 PATH 中，请改用实际可执行文件的完整路径；仓库初始状态不包含任何已生成样本，必须先运行生成器再执行 `run`/`trace`。
-- 构建后核对版本与帮助（期望退出码 0；版本在 Git 工作区中形如 `isp-eval 0.8.0+git.<commit> (contract 1)`，从无 Git 信息的源码副本构建时省略 `+git.<commit>`）：
+- 构建后核对版本与帮助（期望退出码 0；版本在 Git 工作区中形如 `isp-eval 0.8.1+git.<commit> (contract 1)`，从无 Git 信息的源码副本构建时省略 `+git.<commit>`）：
 
 ```powershell
 .\build\dev\src\cli\isp_eval.exe --version

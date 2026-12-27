@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #if defined(_WIN32)
 #include <stdlib.h>
@@ -456,6 +457,23 @@ bool trace_io_path_canonicalize(const char *path, char *out, size_t cap, isp_eva
         }
         return true;
     }
+#endif
+}
+
+int trace_io_stat_is_dir(const char *path)
+{
+#if defined(_WIN32)
+    struct _stat st;
+    if (_stat(path, &st) != 0) {
+        return -1;
+    }
+    return (st.st_mode & _S_IFDIR) != 0 ? 1 : 0;
+#else
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return -1;
+    }
+    return S_ISDIR(st.st_mode) ? 1 : 0;
 #endif
 }
 

@@ -4,6 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #ifndef ISP_EVAL_IO_MANIFEST_TMP
 #error "ISP_EVAL_IO_MANIFEST_TMP must be defined by CMake"
 #endif
@@ -390,16 +394,18 @@ static void test_valid_ppm_and_forms(void)
 
     /* Manifest in a nested directory resolves ../ relative media path. */
     (void)snprintf(buf, sizeof(buf), "%s", BASE_PPM);
-    CHECK(replace_inplace(buf, sizeof(buf), "media/off.ppm", "../media/off.ppm"));
+    CHECK(replace_inplace(buf, sizeof(buf), "media/off.ppm", "..\\media/./off.ppm"));
     CHECK(replace_inplace(buf, sizeof(buf), "media/on.ppm", "../media/on.ppm"));
     tmp_file(path, sizeof(path), "sub/nested.ini");
     ++g_checks;
     if (test_write_text(path, buf)) {
         isp_eval_error_clear(&err);
         if (isp_eval_manifest_load_file(path, &m, &err) == ISP_EVAL_OK) {
-            CHECK_CONTAINS(m.arm_a.path, "/media/off.ppm");
-            CHECK(strstr(m.arm_a.path, "..") == NULL);
-            CHECK_CONTAINS(m.arm_b.path, "/media/on.ppm");
+            char expected[ISP_EVAL_PATH_MAX];
+            tmp_file(expected, sizeof(expected), "media/off.ppm");
+            CHECK_STR_EQ(m.arm_a.path, expected);
+            tmp_file(expected, sizeof(expected), "media/on.ppm");
+            CHECK_STR_EQ(m.arm_b.path, expected);
         } else {
             ++g_failures;
             fprintf(stderr, "FAIL [nested path]: %s\n", err.message);
@@ -408,6 +414,27 @@ static void test_valid_ppm_and_forms(void)
         ++g_failures;
         fprintf(stderr, "FAIL [nested path]: could not write nested manifest\n");
     }
+
+#if !defined(_WIN32)
+    /* A native dirname can contain a backslash; only the INI field treats it as a separator. */
+    {
+        char base[ISP_EVAL_PATH_MAX];
+        char expected[ISP_EVAL_PATH_MAX];
+        struct stat info;
+
+        tmp_file(base, sizeof(base), "native\\directory");
+        CHECK(mkdir(base, 0700) == 0 || (stat(base, &info) == 0 && S_ISDIR(info.st_mode)));
+        tmp_file(path, sizeof(path), "native\\directory/native.ini");
+        (void)snprintf(buf, sizeof(buf), "%s", BASE_PPM);
+        CHECK(replace_inplace(buf, sizeof(buf), "media/off.ppm", "media\\off.ppm"));
+        CHECK(replace_inplace(buf, sizeof(buf), "media/on.ppm", "/../../isp-eval-missing.ppm"));
+        CHECK(test_write_text(path, buf));
+        CHECK(isp_eval_manifest_load_file(path, &m, &err) == ISP_EVAL_OK);
+        tmp_file(expected, sizeof(expected), "native\\directory/media/off.ppm");
+        CHECK_STR_EQ(m.arm_a.path, expected);
+        CHECK_STR_EQ(m.arm_b.path, "/isp-eval-missing.ppm");
+    }
+#endif
 }
 
 static void test_valid_ccm_refs(void)

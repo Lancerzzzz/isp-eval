@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(isp_eval VERSION 0.8.0 LANGUAGES C)
+project(isp_eval VERSION 0.8.1 LANGUAGES C)
 
 #
 # isp-eval - lightweight file-based ISP A/B evaluation suite

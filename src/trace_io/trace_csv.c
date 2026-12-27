@@ -615,6 +615,10 @@ isp_eval_status trace_io_load_csv(trace_io_owned *owned, isp_eval_error *err)
     if (owned == NULL) {
         return trace_io_fail(err, ISP_EVAL_ERR_INVALID_ARG, "owned document is null");
     }
+    if (trace_io_stat_is_dir(owned->frames_csv_abs) == 1) {
+        return trace_io_fail(err, ISP_EVAL_ERR_IO, "cannot open trace frames CSV: path is a directory '%s'",
+                             owned->frames_csv_abs);
+    }
     fp = fopen(owned->frames_csv_abs, "rb");
     if (fp == NULL) {
         return trace_io_fail(err, ISP_EVAL_ERR_IO, "cannot open trace frames CSV '%s' (resolved from '%s')",

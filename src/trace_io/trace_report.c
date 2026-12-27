@@ -53,26 +53,9 @@ static int platform_rmdir(const char *path)
 #endif
 }
 
-static int platform_stat_is_dir(const char *path)
-{
-#ifdef _WIN32
-    struct _stat st;
-    if (_stat(path, &st) != 0) {
-        return -1;
-    }
-    return (st.st_mode & _S_IFDIR) != 0 ? 1 : 0;
-#else
-    struct stat st;
-    if (stat(path, &st) != 0) {
-        return -1;
-    }
-    return S_ISDIR(st.st_mode) ? 1 : 0;
-#endif
-}
-
 static path_kind probe_path(const char *path)
 {
-    int result = platform_stat_is_dir(path);
+    int result = trace_io_stat_is_dir(path);
 
     if (result < 0) {
         return PATH_MISSING;

@@ -1,6 +1,6 @@
-# 结果解读指南：图像 `run`、日志 `trace` 与离线 HTML `report`（v0.8.0）
+# 结果解读指南：图像 `run`、日志 `trace` 与离线 HTML `report`（v0.8.1）
 
-本文说明 `isp_eval run`（图像）、`isp_eval trace`（日志）与 `isp_eval report`（离线 HTML，v0.6.0 新增；当前产品版本 v0.8.0）的输出怎么读、相同/有代价/未验证/变差怎么处理、方向与增量的含义、退出码与“失败无报告”和“未验证有报告”的区别、CSV 与 PPM 局部图怎么用、HTML 视觉报告如何从旧输出生成与分享前审查，以及图像 `verdict` 与日志三轴结论不要混用。如何准备输入与复用 manifest 见 [`image-input.md`](image-input.md)（图像）与 [`trace-input.md`](trace-input.md)（日志）；字段契约见 [`contract.md`](contract.md)（§14 为 HTML 报告、§15 为 v0.7 伪彩兼容说明）与 [`report.md`](report.md) / [`trace_io.md`](trace_io.md) / [`html_report.md`](html_report.md)。
+本文说明 `isp_eval run`（图像）、`isp_eval trace`（日志）与 `isp_eval report`（离线 HTML，v0.6.0 新增；当前产品版本 v0.8.1）的输出怎么读、相同/有代价/未验证/变差怎么处理、方向与增量的含义、退出码与“失败无报告”和“未验证有报告”的区别、CSV 与 PPM 局部图怎么用、HTML 视觉报告如何从旧输出生成与分享前审查，以及图像 `verdict` 与日志三轴结论不要混用。如何准备输入与复用 manifest 见 [`image-input.md`](image-input.md)（图像）与 [`trace-input.md`](trace-input.md)（日志）；字段契约见 [`contract.md`](contract.md)（§14 为 HTML 报告、§15 为 v0.7 伪彩兼容说明）与 [`report.md`](report.md) / [`trace_io.md`](trace_io.md) / [`html_report.md`](html_report.md)。
 
 > **边界**：三条命令都只做本地文件级处理。图像 `run` 比较外部 ISP/处理链已导出的同源 OFF/ON 输出（NV12/PPM）与独立目标参考，**不读 RAW、不把 RAW 直接跑进厂商 ISP、不驱动设备、不认证 RAW 内部/寄存器/标定或真机画质**；日志 `trace` 只做本地日志/逐帧 CSV 证据评估，不验证设备身份、来源、传感器或真实硬件执行；`report` 只把现有报告目录呈现为离线 HTML，不读取原图/清单、不重算分数、不驱动 ISP。`provenance` 是声明而非验证；`synthetic_selfcheck` 报告明确不代表真机或硬件验收。
 

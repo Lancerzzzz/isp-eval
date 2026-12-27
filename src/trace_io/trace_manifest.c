@@ -1022,6 +1022,10 @@ isp_eval_status trace_io_load_manifest(const char *manifest_path, trace_io_owned
         return trace_io_fail(err, ISP_EVAL_ERR_INVALID_ARG, "manifest path is required");
     }
     memset(owned, 0, sizeof(*owned));
+    if (trace_io_stat_is_dir(manifest_path) == 1) {
+        return trace_io_fail(err, ISP_EVAL_ERR_IO, "cannot open trace manifest: path is a directory '%s'",
+                             manifest_path);
+    }
     fp = fopen(manifest_path, "rb");
     if (fp == NULL) {
         return trace_io_fail(err, ISP_EVAL_ERR_IO, "cannot open trace manifest '%s'", manifest_path);

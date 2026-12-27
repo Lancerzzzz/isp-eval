@@ -1,6 +1,6 @@
 # isp-eval 公共契约（contract = 1 / manifest schema = 1）
 
-本文件与 `include/isp_eval/*.h` 共同冻结首批并行开发的接口、数据格式、输入清单、报告输出、目录与目标边界。由 W1 维护；任何一路若发现必须改动公共头/清单字段/输出格式，先向 W1 提出，由 W1 统一更新并升版本号，不得各自修改。当前产品版本为 **0.8.0**（双模块范围见 [P0 接入契约](p0-evaluators.md)；`ISP_EVAL_CONTRACT_VERSION = 1`、图像 schema `1`、trace schema `1` 不变）。§14、§15 保留 v0.6/v0.7 的历史说明。
+本文件与 `include/isp_eval/*.h` 共同冻结首批并行开发的接口、数据格式、输入清单、报告输出、目录与目标边界。由 W1 维护；任何一路若发现必须改动公共头/清单字段/输出格式，先向 W1 提出，由 W1 统一更新并升版本号，不得各自修改。当前产品版本为 **0.8.1**（双模块范围见 [P0 接入契约](p0-evaluators.md)；`ISP_EVAL_CONTRACT_VERSION = 1`、图像 schema `1`、trace schema `1` 不变）。§14、§15 保留 v0.6/v0.7 的历史说明。
 
 定位：**评估器，不是 ISP**。文件版比较同源 RAW 经外部 ISP 得到的 OFF（A 臂）/ON（B 臂）两组输出；首版不读取 RAW、不模拟 ISP、不调用设备 SDK、不联网。
 
@@ -351,7 +351,7 @@ CCM 色卡采样冻结约定（W6 实现）：把 `ref.color_chart` 整图与臂
 
 头文件（W1 独占，所有路只读 include，不改签名/结构体/枚举）：
 
-- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.8.0"`。
+- `isp_eval.h`：总入口；`ISP_EVAL_CONTRACT_VERSION 1`、`ISP_EVAL_VERSION_STRING "0.8.1"`。
 - `types.h`：所有枚举/常量/`isp_eval_roi`/`isp_eval_frame_view`/`isp_eval_source_info`/`isp_eval_source_spec`/`isp_eval_ref_spec`/`isp_eval_manifest`；枚举 token 与 `from_name` 解析函数（W2/报告共用，保证 token 唯一来源）。
 - `error.h`：`isp_eval_status`、`isp_eval_error`、`isp_eval_status_name`、`isp_eval_error_clear/set`。
 - `frame.h`：`isp_eval_frame_validate`、`isp_eval_frame_to_rgb8`、`isp_eval_frame_get_rgb8`。
@@ -596,7 +596,7 @@ isp_eval --help
 - `run`：`isp_eval_manifest_load_file` → 检查模块可用性（CLI 模块表；可选模块库目标不存在时打印明确 unsupported 错误并退出 3，不写报告，其他已实现模块不受影响）→ 用 `isp_eval_file_source_open` 打开 `arm_a`、`arm_b` 及每个 `present && valid` 的参考（放入 `input.refs[kind]`；`valid=no` 或缺失保持 NULL）→ 按 `manifest.module` 从同一模块表调对应求值器 → 调 `isp_eval_report_write`（`crop_frame_offset` 默认 0；`evaluator_version` 由构建注入版本/git 号）→ 关闭全部源。
 - `trace`：按 §13.1 读取 trace schema 1 清单与逐帧 CSV、执行三类结论门控、写出 `summary.txt` 与 `metrics.csv`（不生成 `crops/`）；缺 `trace_io`/模块库/输入结构错误退出 3 且不写报告，求值器硬错误退出 4 且不写报告。
 - `report`（v0.6）：按 §14 读取现有 `run`/`trace` 报告目录并写出单文件离线 HTML；不读取原图/清单、不重算指标；`--out` 必须是新 HTML 文件且不覆盖已有文件；缺解析/嵌图库退出 3 且不写 HTML。
-- 选项支持 `--manifest <path>`/`--manifest=<path>`、`--out <dir|file>`/`--out=<dir|file>`、`--input <dir>`/`--input=<dir>`（仅 `report`）；重复/缺值/空值/未知选项/额外参数为用法错误 2；`--crop-frame` 仅 `run` 支持。`run`/`trace` 的 `--out` 只创建单层输出目录，父目录须已存在。`--version` 输出 `isp-eval 0.8.0+git.<commit> (contract 1)`（无 Git 信息时省略 `+git.<commit>`），`--help` 输出完整用法与退出码。
+- 选项支持 `--manifest <path>`/`--manifest=<path>`、`--out <dir|file>`/`--out=<dir|file>`、`--input <dir>`/`--input=<dir>`（仅 `report`）；重复/缺值/空值/未知选项/额外参数为用法错误 2；`--crop-frame` 仅 `run` 支持。`run`/`trace` 的 `--out` 只创建单层输出目录，父目录须已存在。`--version` 输出 `isp-eval 0.8.1+git.<commit> (contract 1)`（无 Git 信息时省略 `+git.<commit>`），`--help` 输出完整用法与退出码。
 - 退出码：`0` 报告已写出（无论结论是 improved/no_significant_change/improved_with_cost/worse/unverified 或 trace 的 unverified/contradicted/not_confirmed 等）；`2` 用法错误；`3` 清单/文件/源打开/报告写入/缺少模块库错误（不写报告）；`4` 求值器返回硬错误（不写报告）。错误信息写 stderr。
 - CLI 目标已实现于 `src/cli/`；新增模块只要提供 `isp_eval_<id>`（或 trace 的 `isp_eval_trace_<token>`）可选目标即由模块表自动接入，不改变 CLI 参数与退出码。
 
@@ -723,7 +723,7 @@ isp_eval_status isp_eval_eval_<id>(const isp_eval_eval_input *input,
 
 ## 13. 独立日志评估公共契约（`trace` 子命令，trace schema 1）
 
-本契约在已冻结的 v0.4.0 基础上定义独立于 image schema-1 的**纯 C11 日志评估层**，覆盖 15 个设备/日志族：`I07 RGBIR`、`A01–A04 AE`、`A05–A06 AWB`、`A07–A09 AF`、`S01–S05`。v0.5.0 已合入公共层、15 族纯内存分析器、`tools/synth_trace` 生成器、`src/trace_io` 解析/输出与独立 QA `tests/qa_trace`。它与 image schema-1 的 `run` 命令、25 个既有图像模块、报告格式、阈值、既有测试和 v0.4 发布内容完全分离；不依赖 ISP SDK、不依赖真实硬件、不读 RAW、不控制设备，不写任何假成功。当前产品版本为 `0.8.0`（不改变本章既有日志契约），`ISP_EVAL_CONTRACT_VERSION = 1`、清单 schema `1` 与 `ISP_EVAL_TRACE_SCHEMA_VERSION = 1` 不变。25 个图像模块与 15 个日志族各评估文件/日志证据，**不等于 40 项实机画质或硬件验收**。
+本契约在已冻结的 v0.4.0 基础上定义独立于 image schema-1 的**纯 C11 日志评估层**，覆盖 15 个设备/日志族：`I07 RGBIR`、`A01–A04 AE`、`A05–A06 AWB`、`A07–A09 AF`、`S01–S05`。v0.5.0 已合入公共层、15 族纯内存分析器、`tools/synth_trace` 生成器、`src/trace_io` 解析/输出与独立 QA `tests/qa_trace`。它与 image schema-1 的 `run` 命令、25 个既有图像模块、报告格式、阈值、既有测试和 v0.4 发布内容完全分离；不依赖 ISP SDK、不依赖真实硬件、不读 RAW、不控制设备，不写任何假成功。当前产品版本为 `0.8.1`（不改变本章既有日志契约），`ISP_EVAL_CONTRACT_VERSION = 1`、清单 schema `1` 与 `ISP_EVAL_TRACE_SCHEMA_VERSION = 1` 不变。25 个图像模块与 15 个日志族各评估文件/日志证据，**不等于 40 项实机画质或硬件验收**。
 
 ### 13.1 子命令、输入与报告语义
 
@@ -851,7 +851,7 @@ isp_eval_status isp_eval_trace_eval_<token>(
 
 ### 13.5 15 族模块表、并行职责：最小输出指标与真实日志观测列
 
-**公共层（已落地）**：`include/isp_eval/trace.h`、`src/core/trace.c`、`src/core/CMakeLists.txt`、`include/isp_eval/isp_eval.h`、`src/cli/cli_args.[ch]`（trace 路由）、`src/cli/cli_main.c`、`src/cli/CMakeLists.txt`、顶层 `CMakeLists.txt`（`ISP_EVAL_TRACE_STREAMS` 与可选目录）、`tests/contract/test_trace_contract.c`、`tests/cli/test_cli_trace_skeleton.c`。15 族分析器、`tools/synth_trace` 生成器、`src/trace_io` 解析/输出与独立 QA `tests/qa_trace` 均已合入；当前产品版本 `0.8.0`，日志契约保持不变。
+**公共层（已落地）**：`include/isp_eval/trace.h`、`src/core/trace.c`、`src/core/CMakeLists.txt`、`include/isp_eval/isp_eval.h`、`src/cli/cli_args.[ch]`（trace 路由）、`src/cli/cli_main.c`、`src/cli/CMakeLists.txt`、顶层 `CMakeLists.txt`（`ISP_EVAL_TRACE_STREAMS` 与可选目录）、`tests/contract/test_trace_contract.c`、`tests/cli/test_cli_trace_skeleton.c`。15 族分析器、`tools/synth_trace` 生成器、`src/trace_io` 解析/输出与独立 QA `tests/qa_trace` 均已合入；当前产品版本 `0.8.1`，日志契约保持不变。
 
 > **关键区分（设备使用者必读）**：§13.5.1 的“最小输出指标”是各模块写入 `metrics.csv` 的评估结果，由分析器从原始日志计算；**不能把派生指标当成输入观测列填入 CSV**。§13.5.2 的“真实日志观测列”才是清单 `[values] columns` 与逐帧 CSV 扩展列必须提供的**逐帧原始观测**。例如 A02 的 `ae_settle_time_ms`/`ae_luma_error`/`ae_oscillation_count` 是输出指标，输入必须给逐帧 `ae_control_luma`（code8）；A06 的 `awb_settle_time_ms`/`awb_oscillation_count` 是输出指标，输入只给逐帧 `awb_chroma_error`（code8）序列；A07–A09 也必须给原始查询/马达/窗口统计列而不是输出指标列。仅 A05/S01–S05/I07 等模块的部分输出指标名与其真实逐帧原始观测列同名（仍是逐帧原始值，不是平均值/最终判定）。当前生成器 45 例已按 §13.5.2 真实观测列生成并通过独立 QA 45/45 验证；设备用户应按 §13.5.2 生成，不要拿输出指标冒充观测列。
 
@@ -930,7 +930,7 @@ isp_eval_status isp_eval_trace_eval_<token>(
 
 - `docs/trace_example.ini`、`docs/trace_example_frames.csv`、`docs/trace_example.md` 提供 trace schema 1 的**可生成、按真实逐帧观测列**示例：A02 `ae_control` 使用 `ae_control_luma`（code8），事件为 `light_step@1000ms` 与晚段 `settle_check@1160ms`（各帧事件引用均在 ±`sync_tolerance_ms` 内）；`docs/trace_example.md` 还给出 A06 逐帧 `awb_chroma_error`、A09 双相位 near/far 事件与参考、S05 两臂未达目标不算无变化、I07 整臂结构化 flag 的短片段。
 - 示例使用 `provenance = synthetic_selfcheck`，**只说明格式/观测契约，不是实际设备项目或真机验收证据**。真实 CLI 已验证 `docs/trace_example.ini`：`log_format=valid`、`controlled_ab=improved`（`ae_settle_time_ms 120→40 ms`、`ae_luma_error 11.833→6.667`）、`side_effect=clean`、`hardware_evidence=unverified`（最终 CLI 报告原因 `synthetic_selfcheck_hardware_evidence_unverified`），3 项指标全部有效。
-- 当前实际可用命令：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean`；`.\build\dev\src\cli\isp_eval.exe --version`（0.8.0）；`.\build\dev\src\cli\isp_eval.exe run --manifest <清单> --out <报告目录>`；`.\build\dev\src\cli\isp_eval.exe trace --manifest docs\trace_example.ini --out build\trace_example_out`；`.\build\dev\src\cli\isp_eval.exe report --input <报告目录> --out <新HTML文件>`；五个生成器 `isp_eval_synth`（19 例）、`isp_eval_synth_detail`（15 例）、`isp_eval_synth_optics`（16 例）、`isp_eval_synth_render`（27 例）、`isp_eval_synth_trace`（45 例）分别用 `--out <目录>` 生成合计 122 个合成自检场景。
+- 当前实际可用命令：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean`；`.\build\dev\src\cli\isp_eval.exe --version`（0.8.1）；`.\build\dev\src\cli\isp_eval.exe run --manifest <清单> --out <报告目录>`；`.\build\dev\src\cli\isp_eval.exe trace --manifest docs\trace_example.ini --out build\trace_example_out`；`.\build\dev\src\cli\isp_eval.exe report --input <报告目录> --out <新HTML文件>`；五个生成器 `isp_eval_synth`（19 例）、`isp_eval_synth_detail`（15 例）、`isp_eval_synth_optics`（16 例）、`isp_eval_synth_render`（27 例）、`isp_eval_synth_trace`（45 例）分别用 `--out <目录>` 生成合计 122 个合成自检场景。
 - 所有 trace 样本/报告均仅属本地日志/合成自检：`synthetic_selfcheck` 一律在最终 CLI 报告中输出 `hardware_evidence=unverified`，原因 `synthetic_selfcheck_hardware_evidence_unverified`（S04 DUMMY 为 `capability_only_unverified`；模块直调内部原因码以各模块文档为准，与 CLI 报告不同）；`provenance=device_record` 也只是用户日志声明，不验证硬件/来源真实性；不代表真实 ISP、RAW 内部处理、寄存器/标定或设备闭环收益。
 
 ### 13.8 解析与公共 API 表达能力核对（最终状态与保留限制）

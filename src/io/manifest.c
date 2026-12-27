@@ -1,3 +1,7 @@
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
+
 #include "isp_eval/manifest.h"
 #include "isp_eval/p0.h"
 
@@ -143,15 +147,70 @@ static void normalize_slashes(char *path)
     }
 }
 
-static bool compute_manifest_dir(const char *manifest_path, char *dir, size_t cap, isp_eval_error *err)
+#if !defined(_WIN32)
+/* Resolve directories in filesystem order (including symlink/..), not the
+ * final filename: a manifest symlink is anchored in the directory containing
+ * that final link, not at its target. Unavailable media remain the concern of
+ * source_open; in that case preserve all the original absolute components. */
+static char *posix_resolve_parent(const char *path, bool require_parent)
+{
+    const char *slash = strrchr(path, '/');
+    const char *leaf = slash == NULL ? path : slash + 1;
+    size_t parent_len = (size_t)(leaf - path);
+    size_t leaf_len = strlen(leaf);
+    char *parent;
+    char *physical;
+    char *result;
+
+    parent = (char *)malloc(parent_len == 0u ? sizeof(".") : parent_len + 1u);
+    if (parent == NULL) {
+        return NULL;
+    }
+    if (parent_len == 0u) {
+        memcpy(parent, ".", sizeof("."));
+    } else {
+        /* Keep the trailing slash: a non-directory parent must not resolve. */
+        memcpy(parent, path, parent_len);
+        parent[parent_len] = '\0';
+    }
+    physical = realpath(parent, NULL);
+    free(parent);
+    if (physical == NULL) {
+        if (require_parent || !path_is_absolute(path)) {
+            return NULL;
+        }
+        result = (char *)malloc(strlen(path) + 1u);
+        if (result != NULL) {
+            strcpy(result, path);
+        }
+        return result;
+    }
+
+    parent_len = strlen(physical);
+    result = NULL;
+    if (parent_len <= SIZE_MAX - leaf_len - 2u) {
+        result = (char *)malloc(parent_len + leaf_len + 2u);
+        if (result != NULL) {
+            memcpy(result, physical, parent_len);
+            if (result[parent_len - 1u] != '/') {
+                result[parent_len++] = '/';
+            }
+            memcpy(result + parent_len, leaf, leaf_len + 1u);
+        }
+    }
+    free(physical);
+    return result;
+}
+#endif
+
+static bool compute_manifest_dir(const char *manifest_path, char *dir, size_t cap, char **open_path,
+                                 isp_eval_error *err)
 {
 #if defined(_WIN32)
     char *abs = _fullpath(NULL, manifest_path, 0);
+    (void)open_path;
 #else
-    char *abs = (char *)malloc(strlen(manifest_path) + 1);
-    if (abs != NULL) {
-        strcpy(abs, manifest_path);
-    }
+    char *abs = posix_resolve_parent(manifest_path, true);
 #endif
     char *slash;
 
@@ -159,7 +218,9 @@ static bool compute_manifest_dir(const char *manifest_path, char *dir, size_t ca
         (void)isp_eval_error_set(err, ISP_EVAL_ERR_IO, "cannot resolve manifest path");
         return false;
     }
+#if defined(_WIN32)
     normalize_slashes(abs);
+#endif
     slash = strrchr(abs, '/');
     if (slash != NULL) {
         size_t dlen = (size_t)(slash - abs) + 1u;
@@ -174,7 +235,11 @@ static bool compute_manifest_dir(const char *manifest_path, char *dir, size_t ca
     } else {
         dir[0] = '\0';
     }
+#if defined(_WIN32)
     free(abs);
+#else
+    *open_path = abs;
+#endif
     return true;
 }
 
@@ -185,6 +250,7 @@ static isp_eval_status resolve_path(const char *manifest_dir, const char *raw, c
     size_t dir_len = strlen(manifest_dir);
     char *candidate;
     char *resolved = NULL;
+    size_t field_offset = 0u;
     size_t resolved_len;
 
     if (raw_len == 0u) {
@@ -201,24 +267,31 @@ static isp_eval_status resolve_path(const char *manifest_dir, const char *raw, c
         memcpy(candidate, raw, raw_len + 1u);
     } else if (dir_len > 0u) {
         memcpy(candidate, manifest_dir, dir_len);
+#if defined(_WIN32)
         candidate[dir_len] = '/';
-        memcpy(candidate + dir_len + 1u, raw, raw_len + 1u);
+        field_offset = dir_len + 1u;
+#else
+        /* The native anchor includes its final slash. */
+        field_offset = dir_len;
+#endif
+        memcpy(candidate + field_offset, raw, raw_len + 1u);
     } else {
         memcpy(candidate, raw, raw_len + 1u);
     }
 #if defined(_WIN32)
     resolved = _fullpath(NULL, candidate, 0);
 #else
-    resolved = (char *)malloc(strlen(candidate) + 1u);
-    if (resolved != NULL) {
-        strcpy(resolved, candidate);
-    }
+    /* Convert separators in the INI field only, not in the native anchor. */
+    normalize_slashes(candidate + field_offset);
+    resolved = posix_resolve_parent(candidate, false);
 #endif
     free(candidate);
     if (resolved == NULL) {
         return manifest_error(err, line, "cannot resolve %s '%s'", field_name, raw);
     }
+#if defined(_WIN32)
     normalize_slashes(resolved);
+#endif
     resolved_len = strlen(resolved);
     if (resolved_len >= cap) {
         free(resolved);
@@ -1215,6 +1288,7 @@ static isp_eval_status process_line(parse_state *ps, char *line, size_t len, uin
 isp_eval_status isp_eval_manifest_load_file(const char *path, isp_eval_manifest *out, isp_eval_error *err)
 {
     FILE *fp = NULL;
+    char *open_path = NULL;
     parse_state *ps = NULL;
     byte_reader br;
     uint32_t line_no = 0;
@@ -1231,11 +1305,12 @@ isp_eval_status isp_eval_manifest_load_file(const char *path, isp_eval_manifest 
     if (ps == NULL) {
         return isp_eval_error_set(err, ISP_EVAL_ERR_NO_MEMORY, "out of memory allocating manifest parser");
     }
-    if (!compute_manifest_dir(path, ps->manifest_dir, sizeof(ps->manifest_dir), err)) {
+    if (!compute_manifest_dir(path, ps->manifest_dir, sizeof(ps->manifest_dir), &open_path, err)) {
         free(ps);
         return err != NULL ? err->status : ISP_EVAL_ERR_IO;
     }
-    fp = fopen(path, "rb");
+    fp = fopen(open_path != NULL ? open_path : path, "rb");
+    free(open_path);
     if (fp == NULL) {
         char message[ISP_EVAL_REASON_MAX];
 
