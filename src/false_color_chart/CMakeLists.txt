@@ -1,0 +1,6 @@
+add_library(isp_eval_false_color_chart STATIC false_color_chart.c)
+target_link_libraries(isp_eval_false_color_chart PUBLIC isp_eval_core)
+if(UNIX)
+    target_link_libraries(isp_eval_false_color_chart PUBLIC m)
+endif()
+isp_eval_enable_warnings(isp_eval_false_color_chart)

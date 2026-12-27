@@ -18,6 +18,7 @@
 #include "isp_eval/report.h"
 
 #include "isp_eval/frame.h"
+#include "isp_eval/p0.h"
 #include "isp_eval/roi.h"
 #include "isp_eval/source.h"
 #include "isp_eval/types.h"
@@ -590,6 +591,14 @@ static void generate_crops(const char *crops_dir, const isp_eval_manifest *manif
     size_t i;
     char message[ISP_EVAL_REASON_MAX];
 
+    if (isp_eval_p0_is_module(manifest->module)) {
+        isp_eval_error_clear(&local_err);
+        if (isp_eval_p0_check_file_budget(manifest, &local_err) != ISP_EVAL_OK) {
+            record_global_crop_error(rep, local_err.message);
+            return;
+        }
+    }
+
     memset(&info_a, 0, sizeof(info_a));
     memset(&info_b, 0, sizeof(info_b));
     memset(&view_a, 0, sizeof(view_a));
@@ -802,6 +811,32 @@ static isp_eval_module effective_module(const isp_eval_manifest *manifest, const
     return result->module;
 }
 
+static bool write_data_note(FILE *f, const isp_eval_manifest *manifest, isp_eval_module module)
+{
+    const char *base = provenance_data_note(manifest->provenance);
+    char note[384];
+    const char *declaration;
+    int len;
+
+    if (!isp_eval_p0_is_module(module)) {
+        return write_kv_cstr(f, "data_note", base);
+    }
+    if (manifest->provenance == ISP_EVAL_PROVENANCE_REAL_DEVICE) {
+        base = "real-device ISP output declared by operator; provenance not verified by tool";
+    }
+    declaration = isp_eval_p0_is_temporal(module)
+                      ? (manifest->static_scene_confirmed
+                             ? "; static_scene_confirmed=yes (operator declaration, not proof)"
+                             : "; static scene not confirmed (static_scene_confirmed not affirmed; omitted or no)")
+                      : "; chart ROI labels are operator declarations";
+    len = snprintf(note, sizeof(note),
+                   "%s; requested scoring: start_frame=%lu, frame_count=%lu, warmup_frames=%lu%s;"
+                   " crops show one diagnostic pair and do not reproduce the measurements",
+                   base, (unsigned long)manifest->start_frame, (unsigned long)manifest->frame_count,
+                   (unsigned long)manifest->warmup_frames, declaration);
+    return len >= 0 && (size_t)len < sizeof(note) && write_kv_cstr(f, "data_note", note);
+}
+
 static bool write_metric_summary_line(FILE *f, const isp_eval_metric_result *metric)
 {
     char num_a[32];
@@ -858,7 +893,7 @@ static bool write_summary(FILE *f, const isp_eval_manifest *manifest, const isp_
     ok = ok && write_kv_cstr(f, "module", isp_eval_module_name(effective_module(manifest, result)));
     ok = ok && write_kv_fixed(f, "scene", manifest->scene, sizeof(manifest->scene));
     ok = ok && write_kv_cstr(f, "provenance", isp_eval_provenance_name(manifest->provenance));
-    ok = ok && write_kv_cstr(f, "data_note", provenance_data_note(manifest->provenance));
+    ok = ok && write_data_note(f, manifest, effective_module(manifest, result));
     ok = ok && write_kv_fixed(f, "source_id", manifest->source_id, sizeof(manifest->source_id));
     ok = ok && write_kv_fixed(f, "source_frames", manifest->source_frames, sizeof(manifest->source_frames));
     ok = ok && write_kv_fixed(f, "exposure_group", manifest->exposure_group, sizeof(manifest->exposure_group));

@@ -1,19 +1,20 @@
-# v0.7.0 交付、40 族覆盖清单与能力边界
+# v0.8.0 双模块范围、覆盖清单与能力边界
 
-本文档记录 `isp-eval` 在 `v0.1.0`（公开基线，contract = 1 / 清单 schema = 1）之后的兼容扩展、当前 **v0.7.0** 交付状态、25 个图像模块与 15 个日志族的覆盖清单及能力边界。产品版本 `0.7.0`，`ISP_EVAL_CONTRACT_VERSION = 1`、图像清单 schema `1`、trace schema `1` 均保持不变。版本历史：**v0.6.0 新增**从现有 `run`/`trace` 报告目录生成单文件离线 HTML 的 `report` 子命令（`docs/html_report.md`）；**v0.7.0 只新增 `false_color` 的 A 侧假彩色度来源证据门控有限修复**（`docs/false_color.md` §3.3/§4.2.1、`docs/validation/false-color.md`），不改其他模块判分、指标、阈值、报告格式或输入格式；降噪 `luma_nr`/`chroma_nr` 保持 v0.6.0 行为，验证记录与未改动理由见 `docs/validation/noise.md`。
+v0.8.0 双模块范围为 25 个既有图像模块、两种增强图像模式和 15 个日志族。`ISP_EVAL_CONTRACT_VERSION = 1`、图像清单 schema `1` 和 trace schema `1` 不变。本文的历史复验数字不代表本版的正式验收。
 
-## 1. 当前交付状态（v0.7.0）
+## 1. v0.8.0 双模块范围
 
 - **25 个图像模块**（`run` 子命令，schema 1）：v0.1.0 6 个 + v0.2.0 5 个 + v0.3.0 5 个 + v0.4.0 9 个，均为同源外部 OFF/ON 输出的**输出域文件级 A/B 评估**，不读取 RAW、不认证 RAW 内部处理、寄存器或标定。
+- **两种可选增强模式**：[`false_color_chart`](false_color_chart.md) 和实验性 [`luma_nr_multiframe`](luma_nr_multiframe.md)。[`isp_eval_synth_p0`](p0-examples.md) 可生成九例输入，双模块构建只测六例。多帧色度三例仅供准备输入，缺库退出 `3`，不写报告；原 `chroma_nr` 保留。
 - **15 个日志族**（`trace` 子命令，trace schema 1）：`I07 RGBIR`、`A01–A04 AE`、`A05–A06 AWB`、`A07–A09 AF`、`S01–S05`，均为纯 C11 本地日志/逐帧 CSV 证据评估，不读 RAW、不控制设备、不依赖 ISP SDK 或真实硬件。
 - **离线 HTML 视觉报告**（`report` 子命令，v0.6.0）：读取现有 `run`/`trace` 报告目录的 `summary.txt`、`metrics.csv` 与 `crops/` 引用，输出单文件离线 HTML（内容含首屏结论/有数据的一句话解释、合成标识、主收益与代价、方向/单位/前后值/差量、同 ROI 局部图与比例说明、trace 三轴/代价/缺失证据分列、可折叠长表、暗色/小屏/打印样式）；内联 CSS、无 JavaScript、无外链/网络请求；缺图/坏图诚实占位、不重算分数、不读取原图/清单、`--out` 拒绝覆盖已有文件。分享前请自行审查 HTML 内嵌的截图与文本。
-- **40 族覆盖不等于 40 项实机画质/硬件验收**：25 个图像模块只评估输出域文件级现象，15 个日志族只评估本地日志声明/证据与受控参考；仓库不包含真实数据集、第三方媒体或真实设备日志，所有内置样本与 QA 均为 `synthetic_selfcheck` 合成自检，不代表真实 ISP、真机画质、寄存器/标定或设备闭环收益。v0.6.0 已通过集成与独立 QA 验收（273/273），验收范围仅限本仓库文件/日志/呈现证据自检。
+- **覆盖不等于实机画质/硬件验收**：图像模式只评估输出文件，日志族只评估本地日志证据与受控参考；内置样本均为 `synthetic_selfcheck`，不代表真实 ISP、真机画质、寄存器/标定或设备闭环收益。
 - **v0.7.0 伪彩有限修复**：仅 `src/false_color/false_color.c`、`tests/false_color/test_false_color.c`、`docs/false_color.md` 及验证文档变化；A 侧来源证据三条均不成立时不再提前退出，而是保留 9 项已测指标与已测 `side_effect`（`clean`/`cost`/`unmeasured` 与 guard 损失明细），仅把原会声称的目标改善抑制为 `unverified` / `scene_not_triggered:ambiguous_primary_chroma`。该修复不消除同构真实彩纹/真实近中性局部去色残留，无物理中性 GT 与真机验证；原预注册完整目标未达。详见 [`validation/false-color.md`](validation/false-color.md)。
-- **降噪未改**：`luma_nr` / `chroma_nr` 的评估器、门限与旧测试保持 v0.6.0 行为；仅色度降级、亮度试验、二次色度证据试验的实测与放弃理由记录在 [`validation/noise.md`](validation/noise.md)，实验代码未合入，不把实验代称当作 v0.7.0 正式行为。
+- **保留旧降噪模式**：`luma_nr` / `chroma_nr` 的 v0.7.0 记录见 [`validation/noise.md`](validation/noise.md)。增强亮度使用新 token，不因帧数自动切换旧模式。
 - **版本与测试**：最终 v0.7.0 干净构建零告警、CTest **273/273 通过、0 failed、0 skipped**（v0.5.0 历史 242 项全部保留通过 + `html_report.*` 7 + `cli.report` 1 + `html_parse.*` 7 + `html_image.*` 7 + `html_qa.*` 9）；`false_color.analysis` 含 874 项检查。15 个 trace 族目标在 CMake 中全部 `enabled` / `ISP_EVAL_TRACE_IO_HAVE_*=1`。真实 CLI 复核：trace 45 正例 + 340 负例全部通过；图像 77 场景（19+15+16+27）+ 161 旧负例全部通过；77 图像 + 45 日志报告全部经真实 `isp_eval report` 转为 HTML 并核对；全部 `synthetic_selfcheck` trace 报告 `hardware_evidence=unverified`，`controlled_ab` 与 `side_effect` 分列。
 - **历史冻结**：v0.2.0/v0.3.0/v0.4.0/v0.5.0 的既有历史内容保持冻结不改；v0.4.0 的 25 个图像模块与 77 例、161 负例回归继续通过；v0.5.0 独立 QA 记录见 `docs/qa_trace.md`、图像/日志报告见 `docs/report.md`、`docs/trace_io.md`；v0.6.0 HTML 报告见 `docs/html_report.md`、独立 QA 见 `docs/qa_html.md`；外部数据集元数据索引见 `docs/datasets/README.md` 与 `datasets/catalog/`（仅公开元数据，不含媒体，不是同源 OFF/ON 开关对）。
 
-## 2. 25 个图像模块能力（`run`，输出域文件级）
+## 2. 25 个既有图像模块能力（`run`，输出域文件级）
 
 | 版本 | 族与模块 token | 能力与边界 |
 |---|---|---|
@@ -55,7 +56,7 @@
 # 源码构建与完整测试（需 CMake ≥3.16 + CTest、C11 编译器与 Ninja 或 MinGW Makefiles；全部产物在 build/）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 
-# 版本（应为 isp-eval 0.7.0+git.<commit> (contract 1)）
+# 版本（应为 isp-eval 0.8.0+git.<commit> (contract 1)，源码归档构建无 Git 后缀）
 .\build\dev\src\cli\isp_eval.exe --version
 
 # 日志 trace 示例：真实 CLI 运行 docs/trace_example.ini（synthetic_selfcheck，不是真机记录）
@@ -81,7 +82,7 @@ Get-Content build\synthetic_color_transform_out\summary.txt
 
 - 以上命令均在项目根目录执行；生成器必须先运行，`build\generated_render27` 等样本不会预先存在。`run`/`trace` 的 `--out` 只创建单层目录，若改用 `build\reports\<case>` 等路径，需先确保父目录已存在（例如 `New-Item -ItemType Directory -Force -Path build\reports | Out-Null`）；核对复现结果时建议使用新输出目录（重复使用同一目录会覆盖旧报告）。
 - `docs/trace_example.ini` 已验证真实 CLI 结果：`log_format=valid`、`controlled_ab=improved`（`ae_settle_time_ms 120→40 ms`、`ae_luma_error 11.833→6.667`）、`side_effect=clean`、`hardware_evidence=unverified`（合成来源），3 项指标有效。
-- 完整测试：`ctest --test-dir build\dev --output-on-failure`；最终 v0.7.0 为 273/273 通过、0 skipped；trace QA 实际执行 45 正常 + 340 负例，旧 QA 为 77 图像场景 + 161 负例；HTML 独立 QA 覆盖 77 图像 + 45 日志与缺图/覆盖/转义/不一致等负例。
+- 完整测试：`ctest --test-dir build\dev --output-on-failure`。第 1 节的 v0.7.0 数字是历史记录。
 
 ## 5. 真实同源数据接入与限制
 
@@ -93,10 +94,10 @@ Get-Content build\synthetic_color_transform_out\summary.txt
 - **目标参考匹配限制**：v0.4 图像目标参考由用户提供，公共自证规则仅保守排除完整像素相同参考（色卡为全网格均值相同），不能反推来源；`dehaze` 另有 `haze_region` 四项平均误差均 `<= 0.25 code8` 即判 `scene_not_triggered:arm_a_matches_target_reference` 的局部例外（见 §2 与 `docs/contract.md` §12.2.1）；真实参考对齐/场合同源性由实验设计保证。
 - **离线 HTML 报告限制**：`report` 只呈现既有报告目录，不证明数据来源、不重算指标、不改变判定；缺失/损坏 crop 以占位展示（不造图），`crop_error` 不阻断 HTML；`--out` 不能覆盖任何已有文件；HTML 内嵌局部图与报告文本，分享前须自行审查；trace 报告不生成任何图片，`hardware_evidence` 仍仅为本地日志字段一致性分类。
 - **外部数据集元数据边界**：`docs/datasets/` 与 `datasets/catalog/` 只记录公开来源、许可与校验元数据/CSV，不随仓库分发任何媒体、派生样本或 build/external 文件；元数据中的多 ISO、立体左右目、曝光组等**不是同源 ISP OFF/ON 开关对**，不能直接作为 `isp_eval run` 的 A/B 输出；许可状态与署名义务按各分域文档为准，不构成法律意见，也不增加运行依赖。
-- **验收边界**：25 个图像模块 + 15 个日志族共 40 族覆盖，但**不是 40 项实机画质/硬件验收**；所有内置样本/测试/报告均为 `synthetic_selfcheck` 或本地契约/QA 自检，不代表真实 ISP、RAW 内部、真机画质或设备闭环收益；验收范围仅限本仓库文件/日志证据自检。
+- **验收边界**：图像和日志覆盖不是实机画质/硬件验收；合成和本地契约/QA 自检不代表真实 ISP、RAW 内部、真机画质或设备闭环收益。
 
 ## 6. 版本与提交记录
 
-- 当前产品版本 `0.7.0`（`CMakeLists.txt` 与 `ISP_EVAL_VERSION_STRING` 一致，CLI 输出 `isp-eval 0.7.0+git.<commit>`）；`ISP_EVAL_CONTRACT_VERSION=1`、图像 schema `1`、trace schema `1` 不变。五个生成器内部版本保持历史 `0.1.0`/`0.2.0`/`0.3.0`/`0.4.0`/`0.5.0`。
+- 当前产品版本 `0.8.0`（`CMakeLists.txt` 与 `ISP_EVAL_VERSION_STRING` 一致）；`ISP_EVAL_CONTRACT_VERSION=1`、图像 schema `1`、trace schema `1` 不变。五个既有生成器内部版本保持历史 `0.1.0`/`0.2.0`/`0.3.0`/`0.4.0`/`0.5.0`。
 - v0.7.0 仅新增 `false_color` 来源证据门控有限修复与版本/文档/验证记录更新；不改其他判定、指标、阈值、旧测试期望、报告格式、样本或运行依赖。v0.6.0 历史：新增离线 HTML 报告公共头/呈现层/解析流/图像嵌入流/`report` 子命令、独立 HTML QA、产品版本与文档更新及公开数据集元数据索引。历史 v0.5.0 集成包含 trace_io 裸参考名/相位窗修复、原始观测列生成器、结构化 RGBIR 与 QA 原始观测列适配（242/242）。
-- 历史版本：v0.2.0（93 测试/34 样本）、v0.3.0（122 测试/50 样本/16 optics）、v0.4.0（168 测试/77 样本/27 render）、v0.5.0（242 测试/25 图像模块 + 15 日志族）与既有发布内容保持冻结；当前 273 项 CTest 覆盖既有全部测试、v0.6 HTML 报告链路与独立 QA。
+- 历史版本：v0.2.0（93 测试/34 样本）、v0.3.0（122 测试/50 样本/16 optics）、v0.4.0（168 测试/77 样本/27 render）、v0.5.0（242 测试/25 图像模块 + 15 日志族）；v0.6/v0.7 的 273 项 CTest 是当时复验记录。

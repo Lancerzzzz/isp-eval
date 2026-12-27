@@ -13,6 +13,7 @@
 #include "isp_eval/source.h"
 #include "isp_eval/metric.h"
 #include "isp_eval/analysis.h"
+#include "isp_eval/p0.h"
 #include "isp_eval/report.h"
 #include "isp_eval/html_report.h"
 #include "isp_eval/trace.h"

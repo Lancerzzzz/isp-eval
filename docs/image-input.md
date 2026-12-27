@@ -1,19 +1,21 @@
-# 图像输入指南：从内置样本到真实同源 OFF/ON（v0.7.0）
+# 图像输入指南：从内置样本到真实同源 OFF/ON（v0.8.0）
 
 本文面向第一次使用 `isp_eval run` 的用户，说明如何从仓库自带合成样本起步，换成自己的同源 OFF/ON 输出文件，并避开清单、格式、帧序、ROI 与目标参考上的常见障碍。正式字段与边界以 [`contract.md`](contract.md) 和 [`io.md`](io.md) / [`report.md`](report.md) 为准；输出结果如何解读见 [`results.md`](results.md)。
 
 > **边界先行**：`isp_eval run` 只比较**外部 ISP/处理链已经导出的**同源 OFF（A 臂）/ON（B 臂）输出文件（NV12 或 PPM），覆盖 25 个图像模块的输出域文件级现象与目标参考符合度。**当前不把 RAW 直接跑进厂商 ISP**：本工具不读取 RAW/Bayer、不实现 ISP、不调用厂商 ISP SDK/相机设备、也不把 RAW 转成 NV12/PPM。若你手里只有 RAW，需要先在外部采集/ISP 链路导出 OFF/ON 输出文件，再按本文接入。仓库内置样本、生成器输出与报告全部是 `synthetic_selfcheck` 自检，不代表真实 ISP、RAW 内部处理、寄存器/标定、真机画质或设备闭环收益；`provenance = real_device` 只是清单声明，报告会据此打印对应 `data_note`，但工具不验证数据来源。
 
-当前版本 `0.7.0`，图像清单 `schema = 1`，契约版本 `1`。`run` 生成报告目录后可用 `isp_eval report --input <报告目录> --out <新HTML文件>` 生成单文件离线 HTML（不读取原图/manifest、不重算指标；见 [`results.md`](results.md) §6 与 [`html_report.md`](html_report.md)）。v0.7.0 仅新增 `false_color` 来源证据门控有限修复（见 [`false_color.md`](false_color.md) 与 [`validation/false-color.md`](validation/false-color.md)）。仓库构建、测试与总览见 [`../README.md`](../README.md)。
+当前产品版本 `0.8.0`，图像清单 `schema = 1`，契约版本 `1`。`run` 生成报告目录后可用 `isp_eval report --input <报告目录> --out <新HTML文件>` 生成单文件离线 HTML（不读取原图/manifest、不重算指标；见 [`results.md`](results.md) §6 与 [`html_report.md`](html_report.md)）。仓库构建、测试与总览见 [`../README.md`](../README.md)。
 
 > **路径说明**：本文命令均按源码树布局给出，`.\build\dev\...` 是执行 `scripts\build.ps1` 后的构建产物路径；仓库不随附预编译 Windows 便携包或厂商 SDK，也不假设存在 GitHub Release 资产。若你自行打包成便携目录，请按包内实际可执行文件与 `docs\` 的相对布局替换路径。
+
+> **增强范围**：第 4 节仍列 25 个既有模块。先跑 [P0 自检例](p0-examples.md)，再按顺序检查来源、NV12 布局、原生 UV 相位/对齐和区域真实内容。`false_color_chart` 用已知标板，`luma_nr_multiframe` 用静态多帧；[公共格式](p0-evaluators.md)合法不等于达到模块支撑。两路不替代旧单帧模式，不用独立 PPM 参考。多帧色度输入可生成但求值库未链接（退出 `3`，不写报告）；旧 `chroma_nr` 仍可用。
 
 ## 1. 先跑通内置正例（临时干净目录实测）
 
 以下命令都在项目根目录执行；临时目录放在已被 `.gitignore` 忽略的 `tmp/` 下。报告写入器只创建最后一级 `--out` 目录，**其父目录必须已存在**。
 
 ```powershell
-# 1) 干净构建并跑完测试（若已构建可跳过；当前 273/273 通过）
+# 1) 干净构建并跑完测试（若已构建可跳过）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 
 # 2) 准备干净工作目录
@@ -100,13 +102,14 @@ color_transform,target_rgb_error,Primary color_bars RGB MAE vs RGB8 target,targe
 | `[manifest] schema` | 固定 `1` |
 | `[manifest] provenance` | `synthetic_selfcheck` 或 `real_device`。仓库自带样本/自检必须保持 `synthetic_selfcheck`；只有确实来自外部 ISP 输出的同源文件才写 `real_device`。报告据此刻 `data_note`，但**不验证来源** |
 | `[manifest] case_id` | 非空、≤63 字节、字符集 `[A-Za-z0-9_-]`；会显示在摘要并成为报告标识 |
-| `[case] module` | 25 个图像 token 之一，见 §4 |
+| `[case] module` | 25 个既有图像 token 见 §4；两种增强见 [P0 约定](p0-evaluators.md)，须有对应模块库 |
 | `[case] scene` | 非空 ≤63 字节场景描述（可读文本） |
 | `[case] source_id` | 输入来源标识（数据集/设备/采集批次与版本）；不要写含糊的“real”冒充来源证明 |
 | `[case] source_frames` | 源帧范围/索引引用（如 `frames 0-119; compared 12-43`），只作追溯 |
 | `[case] exposure_group` | 曝光组描述，必填且非空（如 `single`、`short+long+normal`）。真实多曝光场景要如实写清组关系；HDR/WDR 比较的是同一曝光组下的输出文件，不是 RAW 融合 |
 | `[case] arm_a_config` / `arm_b_config` | A/B 两臂可追溯的配置差异（模块开关、强度/参数/通道等），非空 ≤255 字节 |
 | `[case] switch_confirmed` | `yes` 或 `no`；`no` 强制 `unverified`（`switch_not_confirmed`） |
+| `[case] static_scene_confirmed` | 仅用于 P0 多帧降噪；确认静态条件与同源帧序后才填 `yes`。省略或 `no` 都是未肯定确认，亮度不评分；不是运动证据 |
 | `[case] start_frame` / `frame_count` / `warmup_frames` | 绝对 0-based 首个计分帧 / 计分帧数（≥1）/ 计分前预热帧数（`<= start_frame`）；见 §2.4 |
 | `[case] description` | 可选，≤255 字节补充说明 |
 
@@ -131,6 +134,7 @@ color_transform,target_rgb_error,Primary color_bars RGB MAE vs RGB8 target,targe
 - 角色：`primary` 用于目标指标；`guard` 用于副作用/保护检查。某些模块要求精确名称（如 `color_transform` 的 `color_bars`/`range_guard`），此时名字写错等于缺失该 ROI，会转 `unverified` 或副作用 `unmeasured`；详见 §4。
 - 本工具不自动裁切/缩放 ROI；ROI 必须完整落在帧内。NV12 4:2:0 下建议 ROI 原点与宽高取偶数以对齐色度取样；锐化/边缘类模块要给边缘两侧留出干净平台，不要把边缘紧贴 ROI 边界；ROI 内不要混入无关文字/噪点/其他结构。
 - 额外 ROI 仍会做越界检查并默认生成局部图；模块只读取它认识的必需/同类 ROI。不要用额外 ROI 掩盖必需 ROI 缺失。
+- P0 模式的偶数边界是**硬要求**，不能照搬上面的建议值或任意加区。标板细线和同色宽带须按组配对，亮度需平坦区与弱纹理保护区。选区和计分窗口见 [P0 示例](p0-examples.md) 第四、五节。
 
 ### 2.6 目标参考的独立性与约束（v0.4 九模块）
 
@@ -259,7 +263,7 @@ Pop-Location
 
 实测退出码 0，摘要显示 `case_id: reuse_color_transform_checked`、`provenance: synthetic_selfcheck`、`source_id: local-doc-example/copy-of-synthetic-color-transform`、`verdict: improved`，两个 ROI 局部图均生成。换成真实同源输出时，把 `provenance` 改为 `real_device` 并同步替换其他元数据与真实规格即可；工具不会验证“真机”身份，报告只如实记录声明。
 
-## 4. 25 个图像模块对照表（token → 素材/参考 → 精确 ROI 名与限制 → 专页）
+## 4. 25 个既有图像模块对照表（token → 素材/参考 → 精确 ROI 名与限制 → 专页）
 
 记号：`单帧(热=0)` = `frame_count=1` 且 `warmup_frames=0`；`单帧(可预热)` = `frame_count=1`，模块文档允许跳过预热对；`时序(可预热)` = `frame_count>=2`，允许预热。除特别注明外，所有模块都只读同源 A/B 输出，**不读取 RAW/Bayer，不认证 RAW 内部/寄存器/标定**；NV12/PPM 规格与 §2 相同。未列出的阈值、指标定义与判定细节以专页为准。
 
@@ -306,7 +310,7 @@ Pop-Location
 | `unsupported_format` / `unsupported_sequence` / `unsupported_frame_count` | 0，写报告，`unverified` | 模块不支持该格式或帧数/预热设置；对照 §4 专页，例如 `lsc`/多数 v0.4 只收 NV12，`luma_nr` 等只收 `frame_count=1` |
 | `crop_error: ...` | 0，写报告，`unverified` 或已有结论不变 | 指标/清单已处理，但局部图无法生成（帧越界、ROI 越界、A/B 不一致、目录不可写）；看摘要 `crop_error` 行逐项修复 |
 | `cannot create output_dir (parent must exist)` / `crop_frame_offset must be less than manifest frame_count` | 3，不写报告 | 先建 `--out` 父目录；`--crop-frame` 必须小于 `frame_count` |
-| `module '...' is not available in this build (missing module library); no report was written` | 3，不写报告 | 构建缺少该模块可选库；用完整构建重新构建（当前完整构建含全部 25 模块） |
+| `module '...' is not available in this build ...` | 3，不写报告 | 当前构建缺少所选库；核对模块名和构建范围。可生成清单不代表已接入评估器，重新构建也不会补齐尚未提供的模块 |
 | 用法错误（缺 `--manifest`/`--out`、未知参数、重复参数等） | 2，不写报告 | 按 `isp_eval --help` 修正命令行 |
 
 ## 6. 实测复验摘要（临时干净目录）

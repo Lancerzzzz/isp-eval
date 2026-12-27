@@ -4,14 +4,14 @@
 
 > **路径说明**：本仓库只提供源代码，不随附预编译的 Windows 便携包，也不依赖 GitHub Release 资产或厂商 SDK。本页及所链文档中的 `.\build\dev\...` 均指源码树经 `scripts\build.ps1` 构建后的路径；若你自行把构建产物打包成便携目录，请以该目录中的实际文件布局为准。
 
-> 通用边界：`run` 的 25 个图像模块是输出域文件级 A/B 评估，`trace` 的 15 个日志族是本地日志证据评估，合计 40 族覆盖**不是 40 项实机画质/硬件验收**。仓库内样本均为 `synthetic_selfcheck`；`real_device` / `device_record` 只是输入来源声明。`S04 dummy` 仅占位能力标记；`synthetic_selfcheck` 的最终 CLI 日志报告由 runner 无条件强制 `hardware_evidence=unverified`、原因 `synthetic_selfcheck_hardware_evidence_unverified`（`S04 dummy` 恒为 `capability_only_unverified`），模块直调内部原因以各模块文档为准；若 `log_format` 非 `valid`，runner 提前门控，`controlled_ab_reason` 与 `hardware_evidence_reason` 均为 `log_format_not_valid:<log_format_reason>`（优先于上述合成/DUMMY 原因）。关键输入口径：LSC 沿用 ALSC 的 5 个具名 `primary`（`center`、`corner_tl`、`corner_tr`、`corner_bl`、`corner_br`），额外 `guard` 非必需且不参与计分；`dehaze` 目标参考除整帧逐像素相同外，`haze_region` 四项平均误差均 `<= 0.25 code8` 也判 `scene_not_triggered:arm_a_matches_target_reference`（不是 `reference_equals_input:*`），例如局部与 A 相同或仅差 1 像素/通道；`I07` 三列结构化 flag 的首选观测列名与兼容别名以实际实现为准（见 [`trace_rgbir.md`](trace_rgbir.md) §1.2）。v0.6.0 的 `report` 只把现有 `run`/`trace` 报告目录呈现为单文件离线 HTML，不读取原图/清单、不重算分数、不改变判据；对外分享前请自行审查 HTML 中内嵌的截图与文本。详见 [`next.md`](next.md)、[`contract.md`](contract.md) 与 [`html_report.md`](html_report.md)。
+> 通用边界：`run` 的图像模式是输出域文件级 A/B 评估，`trace` 的 15 个日志族是本地日志证据评估，**覆盖不等于实机画质/硬件验收**。仓库内样本均为 `synthetic_selfcheck`；`real_device` / `device_record` 只是输入来源声明。`S04 dummy` 仅占位能力标记；`synthetic_selfcheck` 的最终 CLI 日志报告由 runner 无条件强制 `hardware_evidence=unverified`、原因 `synthetic_selfcheck_hardware_evidence_unverified`（`S04 dummy` 恒为 `capability_only_unverified`），模块直调内部原因以各模块文档为准；若 `log_format` 非 `valid`，runner 提前门控，`controlled_ab_reason` 与 `hardware_evidence_reason` 均为 `log_format_not_valid:<log_format_reason>`（优先于上述合成/DUMMY 原因）。关键输入口径：LSC 沿用 ALSC 的 5 个具名 `primary`（`center`、`corner_tl`、`corner_tr`、`corner_bl`、`corner_br`），额外 `guard` 非必需且不参与计分；`dehaze` 目标参考除整帧逐像素相同外，`haze_region` 四项平均误差均 `<= 0.25 code8` 也判 `scene_not_triggered:arm_a_matches_target_reference`（不是 `reference_equals_input:*`），例如局部与 A 相同或仅差 1 像素/通道；`I07` 三列结构化 flag 的首选观测列名与兼容别名以实际实现为准（见 [`trace_rgbir.md`](trace_rgbir.md) §1.2）。v0.6.0 的 `report` 只把现有 `run`/`trace` 报告目录呈现为单文件离线 HTML，不读取原图/清单、不重算分数、不改变判据；对外分享前请自行审查 HTML 中内嵌的截图与文本。详见 [`next.md`](next.md)、[`contract.md`](contract.md) 与 [`html_report.md`](html_report.md)。
 
 ## 1. 入门、任务与边界
 
 | 文档 | 用途 |
 |---|---|
-| [`../README.md`](../README.md) | 项目概览（v0.7.0）、平台与依赖、克隆/干净构建/验证、三条最短可复现命令（run/trace/report）、输出位置、真实输入接入 |
-| [`next.md`](next.md) | v0.7.0 交付状态与覆盖清单（25 图像 + 15 日志族 + 离线 HTML 报告）及 v0.6.0 历史、能力边界、合成与实机区分、真实数据接入限制 |
+| [`../README.md`](../README.md) | 项目概览（v0.8.0 双模块范围）、本地构建与验证、run/trace/report 入门 |
+| [`next.md`](next.md) | v0.8.0 功能范围（25 个既有图像模块 + 2 个增强、15 个日志族与离线 HTML），历史复验及证据边界 |
 | [`contract.md`](contract.md) | 完整公共契约：图像 schema 1、模块输入约定、报告格式、构建/目标约定、trace schema 1（§13）、v0.6 HTML 报告（§14）、v0.7 兼容说明（§15） |
 | [`trace_example.md`](trace_example.md) | trace v1 短示例说明（A02 `ae_control` 原始逐帧观测列；A06/A09/S05/I07 字段要点） |
 | [`trace_example.ini`](trace_example.ini)、[`trace_example_frames.csv`](trace_example_frames.csv) | 可直接由 CLI 运行的 trace 短示例文件（`synthetic_selfcheck`，非真实设备记录） |
@@ -21,6 +21,8 @@
 | 文档 | 用途 |
 |---|---|
 | [`image-input.md`](image-input.md) | 图像输入与 schema 1 清单接入说明（NV12/PPM、ROI、目标参考与开关确认） |
+| [`p0-examples.md`](p0-examples.md) · [`p0-evaluators.md`](p0-evaluators.md) | **两种增强模式**：已知标板和实验性多帧亮度、反向恶化与短窗对照；多帧色度未链接 |
+| [`p0-limitations.md`](p0-limitations.md) | **判断误差与人工复核**：标板 AC/偏色、几何归因、实验性亮度的时间/空间支撑、结论与有效位 |
 | [`trace-input.md`](trace-input.md) | 日志输入接入说明（trace schema 1 清单、22 核心列 CSV、`[values]` 原始观测列、参考与事件） |
 | [`results.md`](results.md) | 结果文件说明：`summary.txt`、`metrics.csv`、图像 `crops/`、trace 无 crops 与结论字段判读 |
 | [`io.md`](io.md) | `isp_eval_io` 实现说明：图像清单解析、相对路径解析、NV12/PPM 文件源边界与错误语义 |
@@ -60,6 +62,9 @@
 | I21 | `chroma_nr` | [`chroma_nr.md`](chroma_nr.md) |
 | I22 | `sharpness` | [`sharpness.md`](sharpness.md) |
 
+另见实验性候选 [`luma_nr_multiframe`](luma_nr_multiframe.md)：短窗需额外的时空支撑，
+只描述输出窗口，不证明 FPN 有无、真实纹理保留或处理历史。不替代原 `luma_nr`。
+
 ### v0.3.0 光学/前级输出域模块（5）
 
 | 族 | token | 文档 |
@@ -69,6 +74,8 @@
 | I04 | `lsc`（5 个具名 `primary`，无必需 `guard`；见 [`contract.md`](contract.md) §3/§11） | [`lsc.md`](lsc.md) |
 | I10 | `false_color` | [`false_color.md`](false_color.md) |
 | I11 | `pfc` | [`pfc.md`](pfc.md) |
+
+另见候选模式 [`false_color_chart`](false_color_chart.md)：单帧、已知标板材料与同色细线/宽带，不能用来推断自然图的中性真值；不替代原 `false_color`。
 
 ### v0.4.0 目标参考离线模块（9）
 
@@ -110,7 +117,7 @@
 
 ## 5. 合成样本生成器与自检样本
 
-生成器产物均为 `provenance = synthetic_selfcheck`，不是真实 ISP 输出或真实设备记录；每个生成器在 `--out` 下按 `<case_id>` 创建子目录，若同名用例目录已存在且不是本工具生成的数据会拒绝覆盖；生成后可对任一 `manifest.ini` 运行 `run`/`trace`。
+生成器产物均为 `provenance = synthetic_selfcheck`，不是真实 ISP 输出或真实设备记录。五个既有生成器保留内部版本和 `--out/<case_id>/manifest.ini` 布局，可供 `run`/`trace`。P0 生成器要求已存在的空目录，默认写九例 `p0/<case_id>/case.ini`；双模块版仅标板与亮度共六例可测，其余三例多帧色度只供准备输入。原单帧 `chroma_nr` 仍可用。
 
 | 生成器目标 | 场景数 | 文档 | 样本/说明 |
 |---|---:|---|---|
@@ -119,12 +126,14 @@
 | `isp_eval_synth_optics` | 16 图像 | [`synth_optics.md`](synth_optics.md) | 独立目录，不覆盖其他生成器输出 |
 | `isp_eval_synth_render` | 27 图像 | [`synth_render.md`](synth_render.md) | v0.4 九模块 × 正例/副作用/无变化 |
 | `isp_eval_synth_trace` | 45 日志 | [`synth_trace.md`](synth_trace.md) | 15 族 × 3 变体，逐帧原始观测列 |
+| `isp_eval_synth_p0` | 9 图像输入 | [`p0-examples.md`](p0-examples.md) | 标板 3 例和实验性亮度 3 例可评估；多帧色度 3 例仅供准备输入 |
 
 ## 6. 测试、QA 记录与构建
 
 | 文档/路径 | 内容 |
 |---|---|
 | [`../scripts/build.ps1`](../scripts/build.ps1) | Windows PowerShell 构建 + CTest 脚本（只在本进程设置 PATH/TMP，产物在项目 `build/` 内） |
+| [`linux-package.md`](linux-package.md) | Linux x86_64/i686 源码验包流程、i686 文件边界与六个 P0 可测示例；不代表已发布 |
 | [`qa.md`](qa.md) | v0.1 基线 19 例独立 QA 记录 |
 | [`qa_detail.md`](qa_detail.md) | v0.2 五模块 15 正常例 + 25 负例 QA 记录 |
 | [`qa_optics.md`](qa_optics.md) | v0.3 五模块 16 正常例 + 29 负例 QA 记录 |

@@ -71,3 +71,8 @@ add_executable(isp_eval_contract_trace_test test_trace_contract.c)
 target_link_libraries(isp_eval_contract_trace_test PRIVATE isp_eval_core)
 isp_eval_enable_warnings(isp_eval_contract_trace_test)
 add_test(NAME contract_trace_modules COMMAND isp_eval_contract_trace_test)
+
+add_executable(isp_eval_contract_p0_test test_p0.c)
+target_link_libraries(isp_eval_contract_p0_test PRIVATE isp_eval_core)
+isp_eval_enable_warnings(isp_eval_contract_p0_test)
+add_test(NAME contract_p0 COMMAND isp_eval_contract_p0_test)

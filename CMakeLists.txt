@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(isp_eval VERSION 0.7.0 LANGUAGES C)
+project(isp_eval VERSION 0.8.0 LANGUAGES C)
 
 #
 # isp-eval - lightweight file-based ISP A/B evaluation suite
@@ -62,6 +62,9 @@ set(ISP_EVAL_MODULE_STREAMS
     color_transform
     dehaze
     temperature_compensation
+    false_color_chart
+    luma_nr_multiframe
+    chroma_nr_multiframe
 )
 
 # Device/log trace streams (independent `trace` subcommand; optional dirs).
@@ -108,6 +111,7 @@ list(APPEND ISP_EVAL_SUBDIRS
     tools/synth_optics
     tools/synth_render
     tools/synth_trace
+    tools/synth_p0
     tests/contract
     tests/cli
     tests/io
@@ -130,6 +134,7 @@ list(APPEND ISP_EVAL_SUBDIRS
     tests/synth_optics
     tests/synth_render
     tests/synth_trace
+    tests/synth_p0
     tests/qa
     tests/qa_optics
     tests/qa_render

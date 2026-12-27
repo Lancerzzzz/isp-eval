@@ -6,6 +6,7 @@ add_library(isp_eval_core STATIC
     metric.c
     source.c
     pair.c
+    p0.c
     analysis.c
     target_ref.c
     trace.c

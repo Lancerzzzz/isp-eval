@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.16)
+
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    project(isp_eval_synth_p0 LANGUAGES C)
+    if(MINGW)
+        add_link_options(-static)
+    endif()
+endif()
+
+add_executable(isp_eval_synth_p0 main.c output.c scenes.c)
+set_target_properties(isp_eval_synth_p0 PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(COMMAND isp_eval_enable_warnings)
+    isp_eval_enable_warnings(isp_eval_synth_p0)
+elseif(MSVC)
+    target_compile_options(isp_eval_synth_p0 PRIVATE /W4)
+else()
+    target_compile_options(isp_eval_synth_p0 PRIVATE -Wall -Wextra -Wpedantic)
+endif()

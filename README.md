@@ -1,24 +1,33 @@
-# isp-eval 0.7.0
+# isp-eval 0.8.0
 
 轻量、文件版的 ISP 模块 A/B 效果对比、设备日志证据评估与离线视觉报告套件（纯 C11 + CMake/CTest，零第三方运行时依赖）。
 
 `isp-eval` 有三条命令：
 
-- `run`（图像 schema 1）：比较同一源输入经外部 ISP/处理链输出的 OFF/ON 文件（NV12 8-bit 或 PPM P6 RGB8），覆盖 **25 个图像模块**，只做输出域文件级 A/B 与目标参考评估。
+- `run`（图像 schema 1）：比较同一源输入经外部 ISP/处理链输出的 OFF/ON 文件，完整双模块构建覆盖 **25 个既有图像模块和两种可选增强模式**；既有模式按各自约定读取 NV12 或 PPM，增强模式仅接受 8-bit NV12。不评估 ISP 内部实现。
 - `trace`（trace schema 1）：读取本地设备日志清单、固定 22 核心列逐帧 CSV、`[values]` 声明的真实逐帧原始观测列、独立参考与场景事件，覆盖 **15 个设备/日志族**，只做本地日志证据与受控参考评估。
 - `report`（v0.6.0 新增）：读取现有 `run`/`trace` 报告目录（`summary.txt`、`metrics.csv` 与 `crops/` 引用），生成单文件离线 HTML 视觉报告；不读取原图/原始媒体/清单、不重算指标、不改变判定、不驱动 ISP。
 
-当前版本：`0.7.0`（`ISP_EVAL_VERSION_STRING = "0.7.0"`），`ISP_EVAL_CONTRACT_VERSION = 1`，图像清单 schema `1`，trace schema `1`。版本关系：v0.5.0 的输入/报告格式与判定规则完全兼容；v0.6.0 新增离线报告呈现、`report` 子命令及相应测试/文档/数据集元数据索引；**v0.7.0 只新增 `false_color` 的 A 侧假彩色度来源证据门控有限修复**（来源不明时只抑制目标改善声明，保留全部已测指标与已知 guard 副作用），不改变其他模块判定、报告格式、指标/门限或运行依赖。
+当前产品版本：`0.8.0`（`ISP_EVAL_VERSION_STRING = "0.8.0"`），契约版本、图像清单及 trace schema 均仍为 `1`。本双模块范围增加显式选择的 `false_color_chart` 和实验性 `luma_nr_multiframe`，不替代旧模块。v0.6.0 引入离线 `report`，v0.7.0 的原 `false_color` 来源证据有限修复保留。
+
+## 什么时候会误判，怎样复核
+
+| 模式 | 容易拒判、错报或漏测的情况 | 怎么复核 |
+| --- | --- | --- |
+| `false_color_chart` | A/B 必须同源对齐，图样须有已知中性细线、真彩细线及同色均匀宽带。小平窗、矛盾背景、宽带不均、错标、无可辨重复或双半区边缘支持、共同色偏、裁剪位移、采样相位不明，都可能让目标或代价无法可靠归因。 | 核对材料和原生 Y/UV 坐标；分别看交流彩纹、均值偏色及真彩保护。等界浮点舍入可能造成误判，勿仅凭显示值放行；单区相位线索不等于真的去色。 |
+| `luma_nr_multiframe`（实验性） | 仅诊断已有的静态同源 NV12，要求曝光、帧序、预热及布局一致，主区真平，保护区有可辨纹理。短窗、坡度/半区渐变、局部小移、重复纹理、边界换样、重噪、时序相关或纹理消失都可能导致拒判、错定位或漏测。 | 优先长窗；对照多个真实平区与分开的强弱纹理区，复查原始量、选区和帧序。单对裁图不证明时域变化、固定图案噪声（FPN）、采集历史或因果。 |
+
+**先读判定和代价，再看 CSV 有效位。** `improved` 与 `improved_with_cost` 不同；`unverified` 不是改善，也可同时有独立实测的 `cost`。`unmeasured` 表示保护证据不足；无效指标不是零，原始观察量不是合格目标。`clean` 只表示有效的保护项未检出超限损害，不代表绝对无损。请人工看图并用独立记录或其他可比窗口交叉验证。详见[判断误差与复核](docs/p0-limitations.md)和[可复现示例](docs/p0-examples.md)。
 
 ## 能做什么、不能做什么
 
-- **能做**：离线比较外部 ISP 输出的 OFF/ON 文件（25 个图像模块）；离线检查设备/日志族字段、事件、参考与逐帧观测的一致性（15 个日志族）；输出可复现的 `summary.txt`、`metrics.csv`，图像路径还会生成同帧 `crops/` PPM 局部图；对已有报告目录生成单文件离线 HTML 视觉报告（内嵌局部图，无 JavaScript/外链/网络请求）。
+- **能做**：离线比较外部 ISP 输出的 OFF/ON 文件；离线检查设备/日志族字段、事件、参考与逐帧观测的一致性（15 个日志族）；输出可复现的 `summary.txt`、`metrics.csv`，图像路径还会生成同帧 `crops/` PPM 局部图；对已有报告目录生成单文件离线 HTML 视觉报告（内嵌局部图，无 JavaScript/外链/网络请求）。
 - **不能做**：不实现 ISP、不读取 RAW/Bayer、不驱动或控制 ISP 设备、不采集帧、不依赖 ISP SDK、不访问网络或真实硬件；`report` 也不读取原图/原始媒体/清单或重算指标。仓库不附带真实数据集、真实设备日志、SDK 或预编译二进制；所有样本均需在本地生成。
-- **覆盖不等于实机验收**：25 个图像模块 + 15 个日志族合计 40 族覆盖，**不是 40 项实机画质或硬件验收**；图像结果只是输出域文件级现象/目标参考符合度，日志结果只是本地日志证据。
+- **覆盖不等于实机验收**：完整构建的 27 个图像模式和 15 个日志族只是文件/日志能力，不是实机画质或硬件验收。
 - **DUMMY 仅占位**：`S04 dummy` 的 `dummy_interface_flag` 只是能力/接口标记；`controlled_ab` 与 `hardware_evidence` 恒 `unverified`、`side_effect=unmeasured`，不产生质量收益，也不验证真实设备行为。
 - **合成与实机分开**：仓库内附带及生成器产出的样本与示例均标记为 `provenance = synthetic_selfcheck`，仅用于验证格式、解析、报告和判定链路（测试中另有用于验证 `real_device`/`device_record` 校验分支的合成夹具，仓库不包含真实数据集或真实设备日志）；`real_device`（图像）或 `device_record`（日志）只是用户对输入来源的声明，工具不签名、不核验来源。`synthetic_selfcheck` 的日志报告强制 `hardware_evidence=unverified`；`device_record` 下的 `hardware_evidence` 也只表示日志字段/事件/参考/观测内部一致，不代表真实设备、真实传感器、RAW 内部处理、寄存器/标定或真机画质。所有报告都不能替代真实同源数据、真实 ISP 输出或设备闭环验收。
 
-## 25 个图像模块（`run`）
+## 27 个图像模式（`run`，25 个既有 + 2 个增强）
 
 | 分组 | 数量 | token |
 |---|---|---|
@@ -26,6 +35,9 @@
 | v0.2.0 细节 | 5 | `dpc`、`despike`、`luma_nr`、`chroma_nr`、`sharpness` |
 | v0.3.0 光学/前级输出域 | 5 | `obc`、`crosstalk`、`lsc`、`false_color`、`pfc` |
 | v0.4.0 目标参考离线 | 9 | `color_to_gray`、`hsv`、`saturation`、`contrast_brightness`、`gamma`、`adaptive_gamma`、`color_transform`、`dehaze`、`temperature_compensation` |
+| v0.8.0 双模块范围 | 2 | `false_color_chart`、`luma_nr_multiframe`（实验性） |
+
+- **增强示例**：`isp_eval_synth_p0` 默认生成九例合成输入；完整双模块 CLI 只可测标板三例和多帧亮度三例。`chroma_nr_multiframe` 三例仅供准备输入，运行会提示缺库、退出 `3` 且不写报告。原单帧 `chroma_nr` 仍可用。先按 [`docs/p0-examples.md`](docs/p0-examples.md) 核对格式、来源、ROI 支撑和配对。
 
 - 输入只接受同源、同场景、同帧范围的 OFF/ON 外部输出文件（NV12 8-bit 或 PPM P6 RGB8）；v0.4 的 9 个模块还需要独立的 PPM 目标参考（`ref.full_color` / `ref.color_chart` / `ref.dark` / `ref.bright` 等，按模块要求）。
 - **`lsc` 输入约定**：与 `alsc` 相同，必须同时提供 `center`、`corner_tl`、`corner_tr`、`corner_bl`、`corner_br` 5 个 `primary` ROI；保护区复用这 5 个区域（中心压暗、高光截断、过补偿、角部色偏与角部空间噪声），额外 `guard` 非必需且不参与 LSC 计分（只做越界校验）。详见 [`docs/lsc.md`](docs/lsc.md) 与 [`docs/contract.md`](docs/contract.md) §3/§11。
@@ -56,6 +68,7 @@ isp_eval report --input=<现有报告目录> --out=<新HTML文件>
 ```
 
 - **只复用现有输出**：读取 `run`/`trace` 报告目录中的 `summary.txt`、`metrics.csv` 与 `crops/<roi>_{off,on,ab,diff}.ppm` 引用；不读取 manifest、原始 ISP 输出、参考图或 trace CSV，不调用求值器，不重算分数/指标，不改变既有判定规则。旧 v0.5.0 报告目录可直接转换。
+- **兼容方向**：用本版 `report` 打开已支持模块的旧报告目录，原 evaluator 版本作为报告数据保留；原版 v0.7.0 不识别新增 P0 模块标识，P0 报告目录需用识别该标识的 `report`。已写出的 HTML 可独立打开。
 - **单文件离线**：生成一个 UTF-8 HTML 文件，内联 CSS、无 JavaScript、无外链、无网络请求（CSP 限制仅内联样式与 `data:` 图像）；局部图以无损 PNG data URI 内嵌，按同 ROI 展示 OFF/ON/并排 AB/绝对差异图与比例说明，支持暗色、小屏、打印与纯 CSS“查看原尺寸”。
 - **缺图与错误诚实处理**：缺少/损坏/超限的局部图显示“该图不可用：原因”占位，不造图、不阻断其余报告；`crop_error` 与无效指标（`—`）原样展示；解析/格式/超限错误退出 `3` 且不写 HTML。
 - **拒绝覆盖**：`--out` 必须是**新文件**且父目录已存在；若目标已存在（包括输入目录的 `summary.txt`、`metrics.csv`、`crops/*.ppm` 或任意已有文件）则拒绝覆盖并退出 `3`；失败时删除半成品，不修改输入。
@@ -67,20 +80,17 @@ isp_eval report --input=<现有报告目录> --out=<新HTML文件>
 
 ## 支持的平台与实际依赖
 
-- **已验证的构建环境**：Windows PowerShell 5.1+（`scripts/build.ps1`）+ CMake ≥ 3.16（含 CTest）+ C11 编译器（脚本默认查找 MinGW-w64 GCC）+ Ninja 或 MinGW Makefiles。当前 v0.7.0 在 CMake/Ninja + MinGW-w64 GCC 8.1.0 下干净构建零告警，CTest **273/273 通过、0 failed、0 skipped**（包含既有 242 项、HTML 报告/解析/图像/CLI 与独立 QA 套件）；`false_color.analysis` 含 874 项检查。
+- **本地验证环境**：Windows PowerShell 5.1+（`scripts/build.ps1`）+ CMake ≥ 3.16（含 CTest）+ C11 编译器（脚本默认查找 MinGW-w64 GCC）+ Ninja 或 MinGW Makefiles。请为当前源码运行完整 CTest；历史复验数字见 [`docs/next.md`](docs/next.md)。
 - **运行依赖**：仅标准 C 运行时，零第三方运行时依赖；MinGW 构建静态链接（`-static`）。可选 Git 仅用于克隆及生成版本串 `+git.<commit>`，不参与运行。
 - **脚本不会安装或下载工具**：`scripts/build.ps1` 只在本进程内设置 PATH/TMP，构建与测试产物全部写入项目内 `build/`（已 gitignore），不修改全局配置。脚本会在 PATH 与常见安装位置查找工具；若工具不在 PATH 或未被自动找到，可在运行脚本前设置环境变量 `ISP_EVAL_CMAKE`（指向 `cmake.exe`）和 `ISP_EVAL_CC`（指向 `gcc.exe`），或用下面的手动 CMake 命令并填入工具的实际完整路径。
-- **其他平台**：源码包含 `_WIN32` / POSIX 条件分支，`CMakeLists.txt` 使用标准 CMake；但仓库自带构建脚本仅适用于 Windows PowerShell，非 Windows 平台未在本基线验证。若在其它平台手动用 CMake 构建，请自行确认编译器与 C11 支持；文档中的命令示例以已实测的 Windows 路径为准。
+- **Linux 两架构**：`x86_64` 与 `i686` 的包待公开 `v0.8.0` 标签后才由 Actions 生成和分别验证；本文不声称已有已验收的 Linux 成品。i686 单个输入文件的定位上限为 `2,147,483,647` 字节，另须符合模块/格式约定。见 [`docs/linux-package.md`](docs/linux-package.md)。
 - **源码构建路径 vs Windows 便携包**：本仓库只提供源代码，不随附预编译的 Windows 便携包，也不依赖 GitHub Release 资产或厂商 SDK。本文所有可执行文件路径均为源码树经 `scripts\build.ps1` 构建后的 `.\build\dev\...` 路径（例如 `.\build\dev\src\cli\isp_eval.exe`）；若你自行把构建产物打包成便携目录，请以该目录中的实际文件布局为准，不要套用示例中的 `build\dev\...` 路径。项目维护者另行分发的 Windows x64 便携包只含编译产物、示例与说明，不含外部数据，也不改变本仓库的源码定位与运行依赖。
 
-## 从公开仓 main 克隆、干净构建与验证
+## 从源码目录干净构建与验证
 
-要求本机已具备上述工具（本仓库不下载/安装它们），并能在项目根目录执行命令：
+先确认手头的源码是要验证的版本，再在项目根目录用本机已有工具执行（本仓库不下载或安装工具）：
 
 ```powershell
-git clone --branch main https://github.com/Lancerzzzz/isp-eval.git isp-eval
-Set-Location isp-eval
-
 # 干净构建 + 完整 CTest（Windows；默认输出到 build\dev）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Clean
 ```
@@ -95,7 +105,7 @@ ctest --test-dir build/dev --output-on-failure
 ```
 
   没有 Ninja 时可将生成器改为 `-G "MinGW Makefiles"`。若 `cmake`/`ctest`/`gcc`/`ninja` 不在 PATH 中，请改用实际可执行文件的完整路径；仓库初始状态不包含任何已生成样本，必须先运行生成器再执行 `run`/`trace`。
-- 构建后核对版本与帮助（期望退出码 0；版本在 Git 工作区中形如 `isp-eval 0.7.0+git.<commit> (contract 1)`，从无 Git 信息的源码副本构建时省略 `+git.<commit>`）：
+- 构建后核对版本与帮助（期望退出码 0；版本在 Git 工作区中形如 `isp-eval 0.8.0+git.<commit> (contract 1)`，从无 Git 信息的源码副本构建时省略 `+git.<commit>`）：
 
 ```powershell
 .\build\dev\src\cli\isp_eval.exe --version
@@ -105,7 +115,7 @@ ctest --test-dir build/dev --output-on-failure
 - CLI 退出码：`0` 已写出报告（结论可为 improved / improved_with_cost / no_significant_change / worse / unverified 等）；`2` 用法错误；`3` 清单/文件/源/报告/缺失模块库错误（不写报告）；`4` 求值器硬错误（不写报告）。错误信息写到 stderr。
 - 注意：`run` 与 `trace` 的 `--out` 只会创建**一层**输出目录，其父目录必须已存在；干净构建后 `build\` 已存在，因此下面示例直接输出到 `build\<新目录>`。重复使用同一输出目录会覆盖旧报告；核对复现结果时建议使用新目录。
 
-## 两条最短可复现路径
+## 三条最短可复现路径
 
 以下命令均在克隆后的项目根目录、完成干净构建后执行，全部只读取仓库文件或刚生成的合成样本，不依赖未提交文件。
 
@@ -182,7 +192,7 @@ Get-Content build\image_example_out\summary.txt
 
 ## 文档导航与目录结构
 
-- 按**任务/模块**组织的完整文档导航：[`docs/README.md`](docs/README.md)（含 25 个图像模块、15 个日志族、离线 HTML 报告、生成器、输入/结果、数据集元数据与 QA 记录链接）。
+- 按**任务/模块**组织的完整文档导航：[`docs/README.md`](docs/README.md)（含 25 个既有图像模块、两种增强模式、15 个日志族、离线 HTML 报告及生成器）。
 - 必读入口：[`docs/next.md`](docs/next.md)（覆盖清单与能力边界）、[`docs/contract.md`](docs/contract.md)（完整契约）、[`docs/html_report.md`](docs/html_report.md)（离线 HTML 报告）、[`docs/qa_html.md`](docs/qa_html.md)（独立 HTML QA）、[`docs/validation/false-color.md`](docs/validation/false-color.md)（v0.7 伪彩有限修复复验记录）、[`docs/validation/noise.md`](docs/validation/noise.md)（降噪验证记录与未改动说明）、[`docs/trace_example.md`](docs/trace_example.md)（trace 短示例）、[`docs/datasets/README.md`](docs/datasets/README.md)（外部数据集元数据索引）、[`samples/README.md`](samples/README.md)（合成样本说明）。
 - **外部数据集元数据**：[`docs/datasets/`](docs/datasets/README.md) 与 [`datasets/catalog/`](datasets/catalog/samples.csv) 只包含公开来源、许可与校验元数据/CSV，**不包含也不下载任何第三方媒体**；所有原始媒体与派生样本均不入库。元数据中的 ISO 配对、立体左右目或曝光组**不是同源 ISP OFF/ON 开关对**，不能直接作为 `isp_eval run` 的 A/B 臂；数据许可边界以各分域文档为准，不构成法律意见。这些文档不改变工具运行依赖或判据。
 
@@ -195,10 +205,10 @@ src/html_report/        v0.6 离线 HTML 报告呈现层（模型/转义/单文�
 src/html_parse/         v0.6 现有报告目录解析流（只读 summary.txt + metrics.csv）
 src/html_image/         v0.6 局部 PPM 转无损 PNG data URI 嵌图流
 src/cli/                CLI（run / trace / --version / --help）与图像模块表
-src/<token>/            25 个图像模块实现
+src/<token>/            25 个既有图像模块及两种增强模式的实现
 src/trace_<token>/      15 个日志族评估实现
 src/trace_io/           trace 清单/CSV 解析、分派、证据审核与报告输出
-tools/synth*/           五套合成样本生成器（19+15+16+27+45 例）
+tools/synth*/           五套既有生成器（19+15+16+27+45 例）与 P0 生成器（9 例输入，6 例可测）
 tests/                  契约/CLI/IO/报告/HTML 报告解析/嵌图/独立 QA/25 图像模块/15 日志族/生成器测试
 docs/                   契约、模块/日志族说明、示例、QA 记录与 docs/README.md 导航
 docs/datasets/          外部数据集调研、许可与校验元数据（不随附媒体）

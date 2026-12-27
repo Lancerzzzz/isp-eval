@@ -454,6 +454,28 @@ static const char *side_effect_class(const char *value, size_t cap)
     return "st-unknown";
 }
 
+static bool is_chart_report(const isp_eval_html_report *report)
+{
+    return report->kind == ISP_EVAL_HTML_KIND_IMAGE_RUN &&
+           fixed_eq(report->module, sizeof(report->module), "false_color_chart");
+}
+
+static bool is_multiframe_nr_report(const isp_eval_html_report *report)
+{
+    return report->kind == ISP_EVAL_HTML_KIND_IMAGE_RUN &&
+           (fixed_eq(report->module, sizeof(report->module), "luma_nr_multiframe") ||
+            fixed_eq(report->module, sizeof(report->module), "chroma_nr_multiframe"));
+}
+
+static const char *report_side_effect_zh(const isp_eval_html_report *report)
+{
+    if (fixed_eq(report->side_effect, sizeof(report->side_effect), "clean") &&
+        (is_chart_report(report) || is_multiframe_nr_report(report))) {
+        return "已测保护区未见超限损害";
+    }
+    return side_effect_zh(report->side_effect, sizeof(report->side_effect));
+}
+
 static const char *role_zh(const char *value, size_t cap)
 {
     if (fixed_eq(value, cap, "target")) {
@@ -926,7 +948,7 @@ static void sink_explanation(html_sink *sink, const isp_eval_html_report *report
             sink_lit(sink, "报告未提供目标指标");
         }
         sink_lit(sink, "；副作用为“");
-        sink_lit(sink, side_effect_zh(report->side_effect, sizeof(report->side_effect)));
+        sink_lit(sink, report_side_effect_zh(report));
         sink_lit(sink, "（");
         sink_esc_or_dash(sink, report->side_effect, sizeof(report->side_effect));
         sink_lit(sink, "）”");
@@ -1009,7 +1031,7 @@ static void sink_header(render_state *state)
         sink_result_card(sink, "结论", verdict_class(report->verdict, sizeof(report->verdict)),
                          verdict_zh(report->verdict, sizeof(report->verdict)), report->verdict, sizeof(report->verdict));
         sink_result_card(sink, "副作用", side_effect_class(report->side_effect, sizeof(report->side_effect)),
-                         side_effect_zh(report->side_effect, sizeof(report->side_effect)), report->side_effect,
+                         report_side_effect_zh(report), report->side_effect,
                          sizeof(report->side_effect));
         sink_lit(sink, "<div class=\"result-card\"><span class=\"label\">开关确认</span><span class=\"value\">");
         sink_lit(sink, "<span class=\"pill ");
@@ -1045,6 +1067,27 @@ static void sink_header(render_state *state)
 /* Conclusion details / main benefit and cost                                */
 /* ------------------------------------------------------------------------- */
 
+static void sink_enhanced_report_context(html_sink *sink, const isp_eval_html_report *report)
+{
+    if (is_chart_report(report)) {
+        sink_lit(sink, "<p class=\"caption\"><b>解读范围：</b>中性和真彩区域是操作者声明的输入前提；"
+                       "工具不验证标板材料或色彩来源。</p>\n");
+    } else if (is_multiframe_nr_report(report)) {
+        sink_lit(sink, "<p class=\"caption\"><b>解读范围：</b>静态须由操作者确认；"
+                       "工具不能仅凭输出证明现场静止或帧的来源。</p>\n");
+    } else {
+        return;
+    }
+    sink_lit(sink, "<p class=\"caption\"><code>clean</code> 只表示已测保护区未发现超出规则的损害，"
+                   "不代表真实画质无损。无效指标不等于零；<code>metrics.csv</code> 应与 "
+                   "<code>summary.txt</code> 的判定、原因和代价说明一并解读。");
+    if (fixed_eq(report->verdict, sizeof(report->verdict), "unverified") &&
+        fixed_eq(report->side_effect, sizeof(report->side_effect), "cost")) {
+        sink_lit(sink, "目标未验证，仍需单独看待已测代价；不能据此认定改善。");
+    }
+    sink_lit(sink, "</p>\n");
+}
+
 static void sink_conclusion_section(render_state *state)
 {
     html_sink *sink = state->sink;
@@ -1061,13 +1104,14 @@ static void sink_conclusion_section(render_state *state)
         sink_esc_or_dash(sink, report->verdict_reason, sizeof(report->verdict_reason));
         sink_lit(sink, "</code></p>\n<p><b>副作用 side_effect：</b>");
         sink_pill(sink, side_effect_class(report->side_effect, sizeof(report->side_effect)),
-                  side_effect_zh(report->side_effect, sizeof(report->side_effect)), report->side_effect,
+                  report_side_effect_zh(report), report->side_effect,
                   sizeof(report->side_effect));
         sink_lit(sink, "　<b>说明：</b><code>");
         sink_esc_or_dash(sink, report->side_effect_note, sizeof(report->side_effect_note));
         sink_lit(sink, "</code></p>\n<p><b>报告说明 data_note：</b>");
         sink_esc_or_dash(sink, report->data_note, sizeof(report->data_note));
         sink_lit(sink, "</p>\n");
+        sink_enhanced_report_context(sink, report);
     } else {
         sink_lit(sink, "<p><b>日志格式 log_format：</b>");
         sink_pill(sink, log_format_class(report->log_format, sizeof(report->log_format)),
@@ -1228,6 +1272,10 @@ static void sink_crops_section(render_state *state)
                    "同一 ROI 内各图尺寸对应一致，并排图宽度 = 2×ROI 宽度 + 4 像素灰条。差异图取值 0–255，不放大、不缩放，"
                    "0 表示两臂相同，亮色仅表示差异大，不代表改善方向。点击“查看原尺寸”可切换为原始像素显示（仅 CSS，无 JavaScript）。"
                    "所有图像均为报告引用的内嵌 data: 图像，无外链、无网络请求。</p>\n");
+    if (is_multiframe_nr_report(report)) {
+        sink_lit(sink, "<p class=\"caption\">若有裁图，只展示一个 A/B 帧对；时域降噪指标来自计分范围内的跨帧统计。"
+                       "单帧裁图不能证明多帧效果。</p>\n");
+    }
     if (report->crop_count == 0u && report->crop_error_count == 0u) {
         sink_lit(sink, "<p class=\"note warn\">报告未提供任何局部图记录（无 crop 行）；本页不生成占位图或虚构图像。</p>\n");
     }

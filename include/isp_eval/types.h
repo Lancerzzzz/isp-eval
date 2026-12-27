@@ -7,7 +7,7 @@
 
 /* Contract version of the public headers and manifest schema (schema = 1). */
 #define ISP_EVAL_CONTRACT_VERSION 1
-#define ISP_EVAL_VERSION_STRING "0.7.0"
+#define ISP_EVAL_VERSION_STRING "0.8.0"
 
 /* Fixed buffer sizes (including the terminating NUL). */
 #define ISP_EVAL_NAME_MAX 64
@@ -51,7 +51,11 @@ typedef enum isp_eval_module {
     ISP_EVAL_MODULE_ADAPTIVE_GAMMA = 22,
     ISP_EVAL_MODULE_COLOR_TRANSFORM = 23,
     ISP_EVAL_MODULE_DEHAZE = 24,
-    ISP_EVAL_MODULE_TEMPERATURE_COMPENSATION = 25
+    ISP_EVAL_MODULE_TEMPERATURE_COMPENSATION = 25,
+    /* Opt-in output evaluators; existing module ids are never auto-routed. */
+    ISP_EVAL_MODULE_FALSE_COLOR_CHART = 26,
+    ISP_EVAL_MODULE_LUMA_NR_MULTIFRAME = 27,
+    ISP_EVAL_MODULE_CHROMA_NR_MULTIFRAME = 28
 } isp_eval_module;
 
 typedef enum isp_eval_provenance {
@@ -192,6 +196,7 @@ typedef struct isp_eval_manifest {
     isp_eval_ref_spec refs[ISP_EVAL_REF_KIND_COUNT];
     isp_eval_roi rois[ISP_EVAL_MAX_ROIS];
     size_t roi_count;
+    bool static_scene_confirmed; /* optional [case] key, NR multiframe only; declaration, not proof */
 } isp_eval_manifest;
 
 /* Token <-> enum helpers. Names are the exact manifest/report tokens. */

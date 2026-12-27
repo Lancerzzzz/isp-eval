@@ -1,4 +1,5 @@
 #include "isp_eval/manifest.h"
+#include "isp_eval/p0.h"
 
 #include "io_util.h"
 
@@ -48,6 +49,7 @@ enum case_key {
     CK_FRAME_COUNT,
     CK_WARMUP_FRAMES,
     CK_DESCRIPTION,
+    CK_STATIC_SCENE_CONFIRMED,
     CK_COUNT
 };
 
@@ -734,6 +736,10 @@ static isp_eval_status finish_section(parse_state *ps, isp_eval_error *err)
             return manifest_error(err, ctx->key_line[CK_WARMUP_FRAMES],
                                   "[%s] warmup_frames must be <= start_frame", ctx->label);
         }
+        if (ctx->key_line[CK_STATIC_SCENE_CONFIRMED] != 0u && !isp_eval_p0_is_temporal(ps->manifest.module)) {
+            return manifest_error(err, ctx->key_line[CK_STATIC_SCENE_CONFIRMED],
+                                  "[%s] static_scene_confirmed is only for NR multiframe modules", ctx->label);
+        }
         return ISP_EVAL_OK;
     }
     case SEC_ARM_A:
@@ -1009,17 +1015,20 @@ static isp_eval_status handle_key(parse_state *ps, const char *key, const char *
                                    is_a ? sizeof(ps->manifest.arm_a_config) : sizeof(ps->manifest.arm_b_config),
                                    value, true, key, line, err);
         }
-        if (strcmp(key, "switch_confirmed") == 0) {
-            st = mark_section_key(ctx, (unsigned int)CK_SWITCH_CONFIRMED, key, line, err);
+        if (strcmp(key, "switch_confirmed") == 0 || strcmp(key, "static_scene_confirmed") == 0) {
+            bool is_switch = strcmp(key, "switch_confirmed") == 0;
+            bool *dst = is_switch ? &ps->manifest.switch_confirmed : &ps->manifest.static_scene_confirmed;
+
+            st = mark_section_key(ctx, is_switch ? CK_SWITCH_CONFIRMED : CK_STATIC_SCENE_CONFIRMED, key, line, err);
             if (st != ISP_EVAL_OK) {
                 return st;
             }
             if (strcmp(value, "yes") == 0) {
-                ps->manifest.switch_confirmed = true;
+                *dst = true;
             } else if (strcmp(value, "no") == 0) {
-                ps->manifest.switch_confirmed = false;
+                *dst = false;
             } else {
-                return manifest_error(err, line, "[%s] switch_confirmed must be yes or no", ctx->label);
+                return manifest_error(err, line, "[%s] %s must be yes or no", ctx->label, key);
             }
             return ISP_EVAL_OK;
         }

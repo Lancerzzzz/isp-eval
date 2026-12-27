@@ -74,6 +74,9 @@ if(NOT DEFINED ISP_EVAL_MODULE_STREAMS)
         color_transform
         dehaze
         temperature_compensation
+        false_color_chart
+        luma_nr_multiframe
+        chroma_nr_multiframe
     )
 endif()
 foreach(module_stream IN LISTS ISP_EVAL_MODULE_STREAMS)

@@ -34,6 +34,9 @@ static const module_name_entry module_name_table[] = {
     {ISP_EVAL_MODULE_COLOR_TRANSFORM, "color_transform"},
     {ISP_EVAL_MODULE_DEHAZE, "dehaze"},
     {ISP_EVAL_MODULE_TEMPERATURE_COMPENSATION, "temperature_compensation"},
+    {ISP_EVAL_MODULE_FALSE_COLOR_CHART, "false_color_chart"},
+    {ISP_EVAL_MODULE_LUMA_NR_MULTIFRAME, "luma_nr_multiframe"},
+    {ISP_EVAL_MODULE_CHROMA_NR_MULTIFRAME, "chroma_nr_multiframe"},
 };
 
 const char *isp_eval_module_name(isp_eval_module module)

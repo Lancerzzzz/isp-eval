@@ -84,6 +84,15 @@
 #ifndef ISP_EVAL_CLI_HAVE_TEMPERATURE_COMPENSATION
 #define ISP_EVAL_CLI_HAVE_TEMPERATURE_COMPENSATION 0
 #endif
+#ifndef ISP_EVAL_CLI_HAVE_FALSE_COLOR_CHART
+#define ISP_EVAL_CLI_HAVE_FALSE_COLOR_CHART 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_LUMA_NR_MULTIFRAME
+#define ISP_EVAL_CLI_HAVE_LUMA_NR_MULTIFRAME 0
+#endif
+#ifndef ISP_EVAL_CLI_HAVE_CHROMA_NR_MULTIFRAME
+#define ISP_EVAL_CLI_HAVE_CHROMA_NR_MULTIFRAME 0
+#endif
 #ifndef ISP_EVAL_CLI_HAVE_REPORT
 #define ISP_EVAL_CLI_HAVE_REPORT 0
 #endif
@@ -169,6 +178,12 @@ static void print_error(const char *message)
 #define ISP_EVAL_CLI_FN_DEHAZE_1 isp_eval_eval_dehaze
 #define ISP_EVAL_CLI_FN_TEMPERATURE_COMPENSATION_0 NULL
 #define ISP_EVAL_CLI_FN_TEMPERATURE_COMPENSATION_1 isp_eval_eval_temperature_compensation
+#define ISP_EVAL_CLI_FN_FALSE_COLOR_CHART_0 NULL
+#define ISP_EVAL_CLI_FN_FALSE_COLOR_CHART_1 isp_eval_eval_false_color_chart
+#define ISP_EVAL_CLI_FN_LUMA_NR_MULTIFRAME_0 NULL
+#define ISP_EVAL_CLI_FN_LUMA_NR_MULTIFRAME_1 isp_eval_eval_luma_nr_multiframe
+#define ISP_EVAL_CLI_FN_CHROMA_NR_MULTIFRAME_0 NULL
+#define ISP_EVAL_CLI_FN_CHROMA_NR_MULTIFRAME_1 isp_eval_eval_chroma_nr_multiframe
 
 typedef isp_eval_status (*isp_eval_cli_eval_fn)(const isp_eval_eval_input *, isp_eval_module_result *,
                                                 isp_eval_error *);
@@ -208,7 +223,13 @@ typedef struct cli_module_entry {
       "isp_eval_color_transform")                                                                     \
     X(ISP_EVAL_MODULE_DEHAZE, DEHAZE, DEHAZE, "isp_eval_dehaze")                                      \
     X(ISP_EVAL_MODULE_TEMPERATURE_COMPENSATION, TEMPERATURE_COMPENSATION, TEMPERATURE_COMPENSATION,  \
-      "isp_eval_temperature_compensation")
+      "isp_eval_temperature_compensation")                                                          \
+    X(ISP_EVAL_MODULE_FALSE_COLOR_CHART, FALSE_COLOR_CHART, FALSE_COLOR_CHART,                        \
+      "isp_eval_false_color_chart")                                                                 \
+    X(ISP_EVAL_MODULE_LUMA_NR_MULTIFRAME, LUMA_NR_MULTIFRAME, LUMA_NR_MULTIFRAME,                     \
+      "isp_eval_luma_nr_multiframe")                                                                \
+    X(ISP_EVAL_MODULE_CHROMA_NR_MULTIFRAME, CHROMA_NR_MULTIFRAME, CHROMA_NR_MULTIFRAME,                \
+      "isp_eval_chroma_nr_multiframe")
 
 #define ISP_EVAL_CLI_MODULE_ENTRY(module_, fn_tag, have_tag, library_)                                \
     {                                                                                                 \
@@ -267,6 +288,10 @@ static int dispatch_module(const isp_eval_eval_input *input, isp_eval_module_res
         (void)isp_eval_error_set(err, ISP_EVAL_ERR_UNSUPPORTED, message);
     } else {
         status = entry->evaluate(input, result, err);
+        if (status == ISP_EVAL_OK && isp_eval_p0_is_module(entry->module) &&
+            (result->module != entry->module || result->verdict_reason[0] == '\0')) {
+            status = isp_eval_error_set(err, ISP_EVAL_ERR_INTERNAL, "enhanced evaluator returned an incomplete result");
+        }
     }
 
     if (status == ISP_EVAL_OK) {
@@ -348,12 +373,27 @@ static int cli_run(const isp_eval_cli_options *opts)
     }
 
     if (!module_available(manifest.module)) {
-        (void)snprintf(message, sizeof(message),
-                       "module '%s' is not available in this build (missing module library); no report was written",
-                       isp_eval_module_name(manifest.module));
+        const cli_module_entry *entry = find_cli_module(manifest.module);
+
+        if (entry != NULL && isp_eval_p0_is_module(manifest.module)) {
+            (void)snprintf(message, sizeof(message),
+                           "module '%s' is not available in this build (missing %s); no report was written",
+                           isp_eval_module_name(manifest.module), entry->library);
+        } else {
+            (void)snprintf(message, sizeof(message),
+                           "module '%s' is not available in this build (missing module library); no report was written",
+                           isp_eval_module_name(manifest.module));
+        }
         message[sizeof(message) - 1] = '\0';
         print_error(message);
         return ISP_EVAL_CLI_EXIT_INPUT;
+    }
+    if (isp_eval_p0_is_module(manifest.module)) {
+        status = isp_eval_p0_check_file_budget(&manifest, &err);
+        if (status != ISP_EVAL_OK) {
+            print_isp_error("enhanced input budget", opts->manifest_path, &err, status);
+            return ISP_EVAL_CLI_EXIT_INPUT;
+        }
     }
 
     isp_eval_error_clear(&err);
@@ -401,6 +441,10 @@ static int cli_run(const isp_eval_cli_options *opts)
     if (exit_code != ISP_EVAL_CLI_EXIT_OK) {
         close_sources(&arm_a, &arm_b, refs);
         return exit_code;
+    }
+    if (isp_eval_p0_is_module(manifest.module)) {
+        /* The crop writer reopens the arms; do not keep duplicate frame buffers. */
+        close_sources(&arm_a, &arm_b, refs);
     }
 
     report_options.output_dir = opts->output_dir;

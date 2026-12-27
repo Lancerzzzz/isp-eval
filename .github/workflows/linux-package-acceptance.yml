@@ -1,0 +1,82 @@
+# Dispatch only after source acceptance and public tagging. Never publishes a Release.
+name: Linux packages from an approved tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: 'Full 40-character SHA of the approved public source commit'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  package:
+    # Use only the free standard runner for public repositories.
+    if: github.event.repository.visibility == 'public'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, i686]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Require the approved public version tag and checkout SHA
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+        run: |
+          if [[ ! $GITHUB_REF =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Dispatch against a version tag vMAJOR.MINOR.PATCH, not a branch.' >&2
+            exit 1
+          fi
+          if [[ ! $EXPECTED_COMMIT =~ ^[0-9a-f]{40}$ || $GITHUB_SHA != "$EXPECTED_COMMIT" ]]; then
+            echo 'The tag event must match the full approved commit SHA.' >&2
+            exit 1
+          fi
+          if [[ $(git rev-parse --verify HEAD) != "$EXPECTED_COMMIT" ||
+                $(git rev-parse --verify "$GITHUB_REF^{commit}") != "$EXPECTED_COMMIT" ]]; then
+            echo 'The checked-out commit and local tag must match the dispatch commit.' >&2
+            exit 1
+          fi
+          printf 'Approved source: %s %s\n' "$GITHUB_REF" "$EXPECTED_COMMIT"
+      - name: Provide 32-bit compiler, headers and loader on this disposable runner
+        if: matrix.arch == 'i686'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-multilib
+      - name: Build, test and reproduce the tagged package
+        id: bundle
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          tag=${GITHUB_REF#refs/tags/}
+          bash scripts/linux/package.sh "$TARGET_ARCH" --release "$tag"
+          bash scripts/linux/package.sh "$TARGET_ARCH" --release "$tag"
+          name="isp-eval-$tag-linux-$TARGET_ARCH"
+          dir="build/linux-release/$TARGET_ARCH/$name"
+          (cd "$dir"; sha256sum -c "$name.tar.gz.sha256")
+          printf 'name=%s\narchive=%s\nchecksum=%s\n' \
+            "$name" "$dir/$name.tar.gz" "$dir/$name.tar.gz.sha256" >> "$GITHUB_OUTPUT"
+      - name: Make the checked archive and checksum downloadable (no GitHub Release upload)
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)
+        with:
+          name: ${{ steps.bundle.outputs.name }}-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ steps.bundle.outputs.archive }}
+            ${{ steps.bundle.outputs.checksum }}
+          if-no-files-found: error
+          archive: true
+          compression-level: 0
+          retention-days: 3

@@ -1,0 +1,6 @@
+add_library(isp_eval_luma_nr_multiframe STATIC luma_nr_multiframe.c y_stats.c y_short.c y_local_time.c y_spatial.c)
+target_link_libraries(isp_eval_luma_nr_multiframe PUBLIC isp_eval_core)
+if(UNIX)
+    target_link_libraries(isp_eval_luma_nr_multiframe PUBLIC m)
+endif()
+isp_eval_enable_warnings(isp_eval_luma_nr_multiframe)
