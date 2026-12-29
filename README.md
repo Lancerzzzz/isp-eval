@@ -21,6 +21,8 @@ v0.8.1 发布包有 **25 个既有图像模式和 2 个显式选用的增强模�
 | 已知标板伪彩 | `false_color_chart` | 只测一对 NV12 帧。需已知中性细线、真彩细线及同色均匀宽带，可另设中性平窗；不需要独立 PPM。 |
 | 实验性多帧亮度降噪 | `luma_nr_multiframe` | 静态同源 NV12，允许输入 4–64 对连续计分帧，优先用 16–64 对；指定真平区与可辨纹理保护区，核对曝光、帧序和预热；不需要独立 PPM。 |
 
+**去马赛克（[`demosaic`](docs/demosaic.md)）需要三张图：** A、B 是同源输出，各为一张单帧 PPM P6 RGB8 图像；另在 `[ref.full_color]` 中指定一张同尺寸的独立全彩参考（也是单帧 PPM P6 RGB8，`valid = yes`）。如果其他输入有效但清单未声明这个参考，`run` 仍写出报告并返回 `0`，目标指标无效，判定为 `unverified`（`missing_reference:full_color`）、副作用为 `unmeasured`。如果声明了有效参考但文件打不开，`run` 退出 `3`，不写报告。
+
 原 [`false_color`](docs/false_color.md) 可用于自然图的中性边缘候选：在 A 臂亮度边缘掩码上测离中性色度，需要 A 侧的假彩来源线索和真彩保护，不会证明灰色外观就是真中性。[`false_color_chart`](docs/false_color_chart.md) 则依赖操作者已知的标板材料，分测交流彩纹、直流偏色和真彩细节；二者不互相替代。输入和保护区要求见[图像输入指南](docs/image-input.md)和[完整契约](docs/contract.md) §3、§11–12；公共目标独立性检查及 [`dehaze`](docs/dehaze.md) 的局部近似目标拒判例外见 §12.2.1。
 
 ### 时序与设备日志：`trace`
@@ -136,7 +138,7 @@ Import-Csv build\trace-example\metrics.csv | Format-Table metric_id,a_value,b_va
 
 ## 授权
 
-本仓库项目自有部分采用 [MIT License](LICENSE)。任何人都可商用、修改、再分发，不要求公开修改后的源码。分发软件副本或实质性部分时，须保留版权声明和许可声明；建议随附完整 `LICENSE`。可在文档或分发说明中附上出处，例如：
+本仓库项目自有部分采用 [MIT License](LICENSE)。任何个人和组织都可免费商用，无需支付授权费；可修改、闭源集成和再分发，不要求公开修改后的源码。分发软件副本或实质性部分时，须保留版权声明和许可声明；建议随附完整 `LICENSE`。可在文档或分发说明中附上出处，例如：
 
 ```text
 isp-eval — Lancerzzzz — https://github.com/Lancerzzzz/isp-eval
